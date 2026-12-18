@@ -1,0 +1,1458 @@
+{
+  "exportType": "COURSES_FULL_EXPORT",
+  "schoolName": "የብርብር ከተማ ቃለ ሕይወት መጽሐፍ ቅዱስ ትምህርት ቤት (Birbir City KHC Bible Training School)",
+  "timestamp": "2026-12-12T11:19:26.413Z",
+  "academicYear": "2019",
+  "semester": "1",
+  "totalCourses": 30,
+  "summary": {
+    "degree": 8,
+    "diploma": 22,
+    "unassignedInstructor": 1
+  },
+  "courses": [
+    {
+      "id": "deg_c1",
+      "program": "Degree",
+      "name": "ሥነ-አፈታት",
+      "teacher": "መ/ር ሰሎሞን ሶርሳ",
+      "schedule": "መስከረም 11 – 25/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "midMax": 30,
+        "attMax": 10,
+        "finalLabel": "ፋይናል",
+        "p2Label": "ክፍል 2",
+        "items": [
+          {
+            "max": 30,
+            "id": "p1",
+            "label": "ክፍል 1"
+          },
+          {
+            "label": "ክፍል 2",
+            "max": 20,
+            "id": "p2"
+          },
+          {
+            "label": "ሚድ",
+            "id": "mid",
+            "max": 30
+          },
+          {
+            "id": "final",
+            "max": 20,
+            "label": "ፋይናል"
+          },
+          {
+            "label": "ተሳትፎ",
+            "id": "att",
+            "max": 10
+          }
+        ],
+        "p1Max": 30,
+        "p1Label": "ክፍል 1",
+        "attLabel": "ተሳትፎ",
+        "p2Max": 20,
+        "midLabel": "ሚድ",
+        "finalMax": 20
+      },
+      "assessmentItems": [
+        {
+          "max": 30,
+          "id": "p1",
+          "label": "ክፍል 1"
+        },
+        {
+          "label": "ክፍል 2",
+          "max": 20,
+          "id": "p2"
+        },
+        {
+          "label": "ሚድ",
+          "id": "mid",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "max": 20,
+          "label": "ፋይናል"
+        },
+        {
+          "label": "ተሳትፎ",
+          "id": "att",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 37
+    },
+    {
+      "id": "deg_c2",
+      "program": "Degree",
+      "name": "እግዚአብሔርና መጽሐፍ ቅዱስ",
+      "teacher": "ፓ/ር መስፍን ሞላ",
+      "schedule": "መስከረም 26 – ጥቅምት 9/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "finalMax": 10,
+        "items": [
+          {
+            "id": "p1",
+            "max": 26,
+            "label": "ክፍል 1"
+          },
+          {
+            "max": 40,
+            "id": "p2",
+            "label": "ክፍል 2"
+          },
+          {
+            "label": "ክፍል 3",
+            "max": 24,
+            "id": "crit_3"
+          },
+          {
+            "max": 10,
+            "id": "crit_4",
+            "label": "አተንዳንስ"
+          }
+        ],
+        "midLabel": "ክፍል 3",
+        "attLabel": "ተሳትፎ",
+        "p1Max": 26,
+        "p2Max": 40,
+        "finalLabel": "አተንዳንስ",
+        "p1Label": "ክፍል 1",
+        "midMax": 24,
+        "attMax": 10,
+        "p2Label": "ክፍል 2"
+      },
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "max": 26,
+          "label": "ክፍል 1"
+        },
+        {
+          "max": 40,
+          "id": "p2",
+          "label": "ክፍል 2"
+        },
+        {
+          "label": "ክፍል 3",
+          "max": 24,
+          "id": "crit_3"
+        },
+        {
+          "max": 10,
+          "id": "crit_4",
+          "label": "አተንዳንስ"
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 36,
+      "missingGradeCount": 1
+    },
+    {
+      "id": "deg_c3",
+      "program": "Degree",
+      "name": "አጠናን ዘዴ",
+      "teacher": "መ/ር ሕዝቅኤል ባካሎ",
+      "schedule": "ጥቅምት 10 – 23/2019",
+      "credits": 2,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "attMax": 10,
+        "midMax": 20,
+        "finalLabel": "ፋይናል",
+        "attLabel": "ተሳትፎ",
+        "p2Label": "ክፍል 2",
+        "midLabel": "ሚድ",
+        "p2Max": 30,
+        "finalMax": 20,
+        "p1Max": 30,
+        "p1Label": "መመዘኛ",
+        "items": [
+          {
+            "label": "መመዘኛ",
+            "max": 30,
+            "id": "crit_1"
+          },
+          {
+            "id": "p2",
+            "label": "ክፍል 2",
+            "max": 30
+          },
+          {
+            "max": 20,
+            "id": "mid",
+            "label": "ሚድ"
+          },
+          {
+            "id": "final",
+            "label": "ፋይናል",
+            "max": 20
+          }
+        ]
+      },
+      "assessmentItems": [
+        {
+          "label": "መመዘኛ",
+          "max": 30,
+          "id": "crit_1"
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 30
+        },
+        {
+          "max": 20,
+          "id": "mid",
+          "label": "ሚድ"
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 37,
+      "missingGradeCount": 0
+    },
+    {
+      "id": "deg_c4",
+      "program": "Degree",
+      "name": "ብሉይ ኪዳን 1",
+      "teacher": "መ/ር አሸናፊ ሆጋጎ",
+      "schedule": "ጥቅምት 24 – ህዳር 7/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "finalMax": 10,
+        "finalLabel": "በክፍል መገኘት",
+        "items": [
+          {
+            "max": 30,
+            "id": "mid",
+            "label": "ሚድ"
+          },
+          {
+            "label": "ፋይናል",
+            "id": "final",
+            "max": 30
+          },
+          {
+            "max": 30,
+            "label": "አሳይመንት",
+            "id": "crit_3"
+          },
+          {
+            "id": "crit_4",
+            "max": 10,
+            "label": "በክፍል መገኘት"
+          }
+        ],
+        "midLabel": "አሳይመንት",
+        "attLabel": "ተሳትፎ",
+        "p1Max": 30,
+        "p2Max": 30,
+        "midMax": 30,
+        "attMax": 10,
+        "p2Label": "ፋይናል",
+        "p1Label": "ሚድ"
+      },
+      "assessmentItems": [
+        {
+          "max": 30,
+          "id": "mid",
+          "label": "ሚድ"
+        },
+        {
+          "label": "ፋይናል",
+          "id": "final",
+          "max": 30
+        },
+        {
+          "max": 30,
+          "label": "አሳይመንት",
+          "id": "crit_3"
+        },
+        {
+          "id": "crit_4",
+          "max": 10,
+          "label": "በክፍል መገኘት"
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 37,
+      "missingGradeCount": 0
+    },
+    {
+      "id": "deg_c5",
+      "program": "Degree",
+      "name": "አዲስ ኪዳን 1",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "schedule": "ህዳር 8 – 21/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 37
+    },
+    {
+      "id": "deg_c6",
+      "program": "Degree",
+      "name": "አማርኛ ሰዋሰው",
+      "teacher": "መ/ር ተስፋዬ መርደክዯስ",
+      "schedule": "ህዳር 22 – ታህሳስ 5/2019",
+      "credits": 2,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 37
+    },
+    {
+      "id": "deg_c7",
+      "program": "Degree",
+      "name": "ፍልስፍናና ሥነ-መለኮት",
+      "teacher": "መ/ር ሰሎሞን ሶርሳ",
+      "schedule": "ታህሳስ 6 – 19/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 37
+    },
+    {
+      "id": "deg_c8",
+      "program": "Degree",
+      "name": "የአዲስ ኪዳን ሥነ-መለኮት",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "schedule": "ጥር 3 – 17/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 37,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 37
+    },
+    {
+      "id": "dip_c1",
+      "program": "Diploma",
+      "name": "እግዚአብሔርና መጽሐፍ ቅዱስ",
+      "teacher": "መ/ር አስራት አማኑኤል",
+      "schedule": "መስከረም 11 – 25/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 33,
+      "missingGradeCount": 7
+    },
+    {
+      "id": "dip_c2",
+      "program": "Diploma",
+      "name": "አጠናን ዘዴ",
+      "teacher": "መ/ር ሕዝቅኤል ባካሎ",
+      "schedule": "መስከረም 26 – ጥቅምት 9/2019",
+      "credits": 2,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 35,
+      "missingGradeCount": 5
+    },
+    {
+      "id": "dip_c3",
+      "program": "Diploma",
+      "name": "ሥነ-አፈታት",
+      "teacher": "መ/ር አየለ አንጁሎ",
+      "schedule": "ጥቅምት 10 – 23/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "attLabel": "ተሳትፎ",
+        "midMax": 20,
+        "midLabel": "ሚድ",
+        "finalMax": 10,
+        "attMax": 10,
+        "p1Max": 30,
+        "p2Label": "ክፍል 2",
+        "finalLabel": "ተሳትፎ",
+        "items": [
+          {
+            "label": "ክፍል 1",
+            "max": 30,
+            "id": "p1"
+          },
+          {
+            "id": "p2",
+            "max": 40,
+            "label": "ክፍል 2"
+          },
+          {
+            "max": 20,
+            "id": "mid",
+            "label": "ሚድ"
+          },
+          {
+            "label": "ተሳትፎ",
+            "id": "att",
+            "max": 10
+          }
+        ],
+        "p1Label": "ክፍል 1",
+        "p2Max": 40
+      },
+      "assessmentItems": [
+        {
+          "label": "ክፍል 1",
+          "max": 30,
+          "id": "p1"
+        },
+        {
+          "id": "p2",
+          "max": 40,
+          "label": "ክፍል 2"
+        },
+        {
+          "max": 20,
+          "id": "mid",
+          "label": "ሚድ"
+        },
+        {
+          "label": "ተሳትፎ",
+          "id": "att",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 37,
+      "missingGradeCount": 3
+    },
+    {
+      "id": "dip_c4",
+      "program": "Diploma",
+      "name": "ሥነ-ምግባር",
+      "teacher": "መ/ር ገላቲያ ድስታ",
+      "schedule": "ጥቅምት 24 – ህዳር 7/2019",
+      "credits": 2,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 38,
+      "missingGradeCount": 2
+    },
+    {
+      "id": "dip_c5",
+      "program": "Diploma",
+      "name": "ብሉይ ኪዳን 1",
+      "teacher": "ፓ/ር መስፍን ሞላ",
+      "schedule": "ህዳር 8 – 21/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentConfig": {
+        "attMax": 10,
+        "finalLabel": "ተሳትፎ",
+        "midMax": 30,
+        "p2Label": "ክፍል 2",
+        "p2Max": 30,
+        "finalMax": 10,
+        "p1Max": 34,
+        "p1Label": "ክፍል 1",
+        "midLabel": "ሚድ",
+        "items": [
+          {
+            "label": "ክፍል 1",
+            "max": 34,
+            "id": "p1"
+          },
+          {
+            "id": "p2",
+            "max": 30,
+            "label": "ክፍል 2"
+          },
+          {
+            "label": "ሚድ",
+            "max": 30,
+            "id": "mid"
+          },
+          {
+            "label": "ተሳትፎ",
+            "max": 10,
+            "id": "att"
+          }
+        ],
+        "attLabel": "ተሳትፎ"
+      },
+      "assessmentItems": [
+        {
+          "label": "ክፍል 1",
+          "max": 34,
+          "id": "p1"
+        },
+        {
+          "id": "p2",
+          "max": 30,
+          "label": "ክፍል 2"
+        },
+        {
+          "label": "ሚድ",
+          "max": 30,
+          "id": "mid"
+        },
+        {
+          "label": "ተሳትፎ",
+          "max": 10,
+          "id": "att"
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 38,
+      "missingGradeCount": 2
+    },
+    {
+      "id": "dip_c6",
+      "program": "Diploma",
+      "name": "አዲስ ኪዳን 1",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "schedule": "ህዳር 22 – ታህሳስ 5/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 40
+    },
+    {
+      "id": "dip_c7",
+      "program": "Diploma",
+      "name": "መንፈስ ቅዱስና መናፍስት",
+      "teacher": "አልተመደበም (—)",
+      "schedule": "ታህሳስ 6 – 19/2019",
+      "credits": 2,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 40
+    },
+    {
+      "id": "dip_c8",
+      "program": "Diploma",
+      "name": "ክርስቶስና ደህንነት",
+      "teacher": "ፓ/ር ጉጃ ኡባ",
+      "schedule": "ጥር 3 – 17/2019",
+      "credits": 3,
+      "academicYear": "2019",
+      "semester": "1",
+      "remarks": "",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 0,
+      "missingGradeCount": 40
+    },
+    {
+      "credits": 3,
+      "code": "DIP-101",
+      "program": "Diploma",
+      "semester": "1",
+      "academicYear": "2018",
+      "id": "dip_2018_sem1_1",
+      "teacher": "መ/ር አስራት አማኑኤል",
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "name": "ቤተክርስቲያንና የመጨረሻው ዘመን",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "teacher": "መ/ር ገላቲያ ድስታ",
+      "academicYear": "2018",
+      "name": "ተግባቦት",
+      "semester": "1",
+      "credits": 2,
+      "id": "dip_2018_sem1_2",
+      "program": "Diploma",
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "code": "DIP-101",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "name": "የቃ/ሕ/ቤ/ክ ታሪክ",
+      "semester": "1",
+      "teacher": "ፓ/ር ፋኖስ ፋንጮ",
+      "program": "Diploma",
+      "id": "dip_2018_sem1_3",
+      "credits": 3,
+      "academicYear": "2018",
+      "code": "DIP-105",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "id": "dip_2018_sem1_4",
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "program": "Diploma",
+      "semester": "1",
+      "code": "DIP-101",
+      "academicYear": "2018",
+      "credits": 2,
+      "name": "የጋብቻ ትምህርት",
+      "teacher": "መ/ር ሰሎሞን ሶርሳ",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "code": "DIP-101",
+      "semester": "1",
+      "credits": 3,
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "id": "dip_2018_sem1_6",
+      "program": "Diploma",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "name": "ክርስቶስ መሰል መሪነት",
+      "academicYear": "2018",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "code": "DIP-101",
+      "academicYear": "2018",
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "teacher": "ፓ/ር ፋኖስ ፋንጮ",
+      "semester": "1",
+      "id": "dip_2018_sem1_7",
+      "credits": 3,
+      "name": "የቤተ ክርስቲያን ታርክ ጥንቱና መካከለኛው",
+      "program": "Diploma",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "code": "DIP-101",
+      "credits": 3,
+      "academicYear": "2018",
+      "semester": "2",
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "program": "Diploma",
+      "id": "dip_2018_sem2_1",
+      "teacher": "መ/ር ገላቲያ ድስታ",
+      "name": "የሐሰት ትምህርት ማስጠንቀቂያ",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "teacher": "ፓ/ር ጉጃ ኡባ",
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "code": "DIP-109",
+      "semester": "2",
+      "academicYear": "2018",
+      "credits": 3,
+      "id": "dip_2018_sem2_2",
+      "name": "የመጋቢነት አገልግሎት",
+      "program": "Diploma",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "id": "dip_2018_sem2_3",
+      "name": "ክርስቲያናዊ ትምህርት",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "semester": "2",
+      "academicYear": "2018",
+      "program": "Diploma",
+      "code": "DIP-109",
+      "credits": 3,
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "code": "DIP-109",
+      "teacher": "መ/ር ሰሎሞን ሶርሳ",
+      "semester": "2",
+      "program": "Diploma",
+      "id": "dip_2018_sem2_4",
+      "credits": 3,
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "name": "የስብኬት ዘዴ",
+      "academicYear": "2018",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "credits": 3,
+      "name": "የዮሐንስ ራዕይ",
+      "program": "Diploma",
+      "id": "dip_2018_sem2_5",
+      "teacher": "መ/ር ሕዝቅኤል ባካሎ",
+      "code": "DIP-109",
+      "academicYear": "2018",
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "semester": "2",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "semester": "2",
+      "code": "DIP-109",
+      "teacher": "ፓ/ር ፋኖስ ፋንጮ",
+      "academicYear": "2018",
+      "id": "dip_2018_sem2_6",
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "credits": 3,
+      "program": "Diploma",
+      "name": "1ኛ እና 2ኛ ቆሮንቶስ መለዕክት",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "id": "dip_2018_sem2_7",
+      "program": "Diploma",
+      "name": "የክርስትና ትምህርት መሠረታዊ እውነቶች",
+      "credits": 3,
+      "academicYear": "2018",
+      "code": "DIP-114",
+      "schedule": "2018 ዓ.ም — 2ኛ ሴሚስተር",
+      "semester": "2",
+      "teacher": "መ/ር አስራት አማኑኤል",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "id": "p2",
+          "label": "ክፍል 2",
+          "max": 20
+        },
+        {
+          "id": "mid",
+          "label": "ሚድ",
+          "max": 30
+        },
+        {
+          "id": "final",
+          "label": "ፋይናል",
+          "max": 20
+        },
+        {
+          "id": "att",
+          "label": "ተሳትፎ",
+          "max": 10
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    },
+    {
+      "code": "DIP-114",
+      "credits": 3,
+      "assessmentConfig": {
+        "midLabel": "ሚድ",
+        "attLabel": "ተሳትፎ",
+        "p2Max": 20,
+        "finalMax": 10,
+        "attMax": 10,
+        "items": [
+          {
+            "id": "p1",
+            "label": "ክፍል 1",
+            "max": 20
+          },
+          {
+            "max": 20,
+            "label": "ክፍል 2",
+            "id": "p2"
+          },
+          {
+            "max": 30,
+            "label": "ሚድ",
+            "id": "mid"
+          },
+          {
+            "max": 10,
+            "label": "ተሳትፎ",
+            "id": "att"
+          }
+        ],
+        "p1Max": 20,
+        "midMax": 30,
+        "finalLabel": "ተሳትፎ",
+        "p2Label": "ክፍል 2",
+        "p1Label": "ክፍል 1"
+      },
+      "id": "hist_1795116942217",
+      "program": "Diploma",
+      "semester": "1",
+      "teacher": "መ/ር ታዴዎስ ሚልክያስ",
+      "name": "የማስተማር ዘዴ",
+      "schedule": "2018 ዓ.ም — 1ኛ ሴሚስተር",
+      "academicYear": "2018",
+      "assessmentItems": [
+        {
+          "id": "p1",
+          "label": "ክፍል 1",
+          "max": 20
+        },
+        {
+          "max": 20,
+          "label": "ክፍል 2",
+          "id": "p2"
+        },
+        {
+          "max": 30,
+          "label": "ሚድ",
+          "id": "mid"
+        },
+        {
+          "max": 10,
+          "label": "ተሳትፎ",
+          "id": "att"
+        }
+      ],
+      "enrolledStudentCount": 40,
+      "gradedStudentCount": 10,
+      "missingGradeCount": 30
+    }
+  ]
+}

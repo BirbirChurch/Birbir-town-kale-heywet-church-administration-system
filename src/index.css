@@ -1,0 +1,355 @@
+@import "tailwindcss";
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: 'Noto Sans Ethiopic', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow-x: clip;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  textarea {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+.overflow-x-auto,
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.overflow-x-auto {
+  max-width: 100%;
+}
+
+/* Keep main workspace containers within screen bounds on all viewports */
+main,
+main > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fixed.inset-0 > div {
+  max-width: calc(100vw - 1rem);
+  max-height: 92dvh;
+}
+
+/* Prevent Safari auto-zoom on focus across all iPhones & touch iPads */
+@media screen and (max-width: 767px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .fixed.inset-0 > div {
+    max-height: 90dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  html, body, #root, main, div, section, article {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .print-page {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+  .sticky {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    box-shadow: none !important;
+  }
+  table {
+    font-size: 9px !important;
+    border-collapse: collapse !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+  thead {
+    display: table-header-group !important;
+  }
+  tbody {
+    display: table-row-group !important;
+  }
+  tfoot {
+    display: table-row-group !important;
+  }
+  tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  th, td {
+    padding: 2.5px 3px !important;
+    border-color: #334155 !important;
+  }
+  input, select {
+    border: none !important;
+    background: transparent !important;
+    appearance: none !important;
+  }
+}
+
+/* Crisp, High-Clarity Typography Rendering & 1..10 Weight Scaling */
+html[data-text-weight] {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+html[data-text-weight='1'] { font-size: 96%; --app-text-weight: 400; }
+html[data-text-weight='2'] { font-size: 98%; --app-text-weight: 500; }
+html[data-text-weight='3'] { font-size: 100%; --app-text-weight: 600; }
+html[data-text-weight='4'] { font-size: 101%; --app-text-weight: 700; }
+html[data-text-weight='5'] { font-size: 103%; --app-text-weight: 700; }
+html[data-text-weight='6'] { font-size: 104%; --app-text-weight: 800; }
+html[data-text-weight='7'] { font-size: 106%; --app-text-weight: 800; }
+html[data-text-weight='8'] { font-size: 108%; --app-text-weight: 900; }
+html[data-text-weight='9'] { font-size: 111%; --app-text-weight: 900; }
+html[data-text-weight='10'] { font-size: 114%; --app-text-weight: 900; }
+
+html[data-text-weight='1'] body {
+  font-weight: 400;
+}
+
+html[data-text-weight='2'] body,
+html[data-text-weight='2'] input,
+html[data-text-weight='2'] select,
+html[data-text-weight='2'] textarea,
+html[data-text-weight='2'] button,
+html[data-text-weight='2'] td,
+html[data-text-weight='2'] th,
+html[data-text-weight='2'] p,
+html[data-text-weight='2'] li,
+html[data-text-weight='2'] span,
+html[data-text-weight='3'] body,
+html[data-text-weight='3'] input,
+html[data-text-weight='3'] select,
+html[data-text-weight='3'] textarea,
+html[data-text-weight='3'] button,
+html[data-text-weight='3'] td,
+html[data-text-weight='3'] th,
+html[data-text-weight='3'] p,
+html[data-text-weight='3'] li,
+html[data-text-weight='3'] span,
+html[data-text-weight='4'] body,
+html[data-text-weight='4'] input,
+html[data-text-weight='4'] select,
+html[data-text-weight='4'] textarea,
+html[data-text-weight='4'] button,
+html[data-text-weight='4'] td,
+html[data-text-weight='4'] th,
+html[data-text-weight='4'] p,
+html[data-text-weight='4'] li,
+html[data-text-weight='4'] span,
+html[data-text-weight='5'] body,
+html[data-text-weight='5'] input,
+html[data-text-weight='5'] select,
+html[data-text-weight='5'] textarea,
+html[data-text-weight='5'] button,
+html[data-text-weight='5'] td,
+html[data-text-weight='5'] th,
+html[data-text-weight='5'] p,
+html[data-text-weight='5'] li,
+html[data-text-weight='5'] span,
+html[data-text-weight='6'] body,
+html[data-text-weight='6'] input,
+html[data-text-weight='6'] select,
+html[data-text-weight='6'] textarea,
+html[data-text-weight='6'] button,
+html[data-text-weight='6'] td,
+html[data-text-weight='6'] th,
+html[data-text-weight='6'] p,
+html[data-text-weight='6'] li,
+html[data-text-weight='6'] span,
+html[data-text-weight='7'] body,
+html[data-text-weight='7'] input,
+html[data-text-weight='7'] select,
+html[data-text-weight='7'] textarea,
+html[data-text-weight='7'] button,
+html[data-text-weight='7'] td,
+html[data-text-weight='7'] th,
+html[data-text-weight='7'] p,
+html[data-text-weight='7'] li,
+html[data-text-weight='7'] span,
+html[data-text-weight='8'] body,
+html[data-text-weight='8'] input,
+html[data-text-weight='8'] select,
+html[data-text-weight='8'] textarea,
+html[data-text-weight='8'] button,
+html[data-text-weight='8'] td,
+html[data-text-weight='8'] th,
+html[data-text-weight='8'] p,
+html[data-text-weight='8'] li,
+html[data-text-weight='8'] span,
+html[data-text-weight='9'] body,
+html[data-text-weight='9'] input,
+html[data-text-weight='9'] select,
+html[data-text-weight='9'] textarea,
+html[data-text-weight='9'] button,
+html[data-text-weight='9'] td,
+html[data-text-weight='9'] th,
+html[data-text-weight='9'] p,
+html[data-text-weight='9'] li,
+html[data-text-weight='9'] span,
+html[data-text-weight='10'] body,
+html[data-text-weight='10'] input,
+html[data-text-weight='10'] select,
+html[data-text-weight='10'] textarea,
+html[data-text-weight='10'] button,
+html[data-text-weight='10'] td,
+html[data-text-weight='10'] th,
+html[data-text-weight='10'] p,
+html[data-text-weight='10'] li,
+html[data-text-weight='10'] span {
+  font-weight: var(--app-text-weight);
+}
+
+html[data-text-weight='2'] .font-light,
+html[data-text-weight='2'] .font-normal { font-weight: 500; }
+html[data-text-weight='2'] .font-medium { font-weight: 600; }
+html[data-text-weight='2'] .font-semibold { font-weight: 700; }
+html[data-text-weight='2'] .font-bold,
+html[data-text-weight='2'] .font-extrabold { font-weight: 800; }
+
+html[data-text-weight='3'] .font-light,
+html[data-text-weight='3'] .font-normal,
+html[data-text-weight='3'] .font-medium { font-weight: 600; }
+html[data-text-weight='3'] .font-semibold { font-weight: 700; }
+html[data-text-weight='3'] .font-bold,
+html[data-text-weight='3'] .font-extrabold { font-weight: 800; }
+
+html[data-text-weight='4'] .font-light,
+html[data-text-weight='4'] .font-normal,
+html[data-text-weight='4'] .font-medium,
+html[data-text-weight='4'] .font-semibold { font-weight: 700; }
+html[data-text-weight='4'] .font-bold,
+html[data-text-weight='4'] .font-extrabold,
+html[data-text-weight='4'] .font-black { font-weight: 900; }
+
+html[data-text-weight='5'] .font-light,
+html[data-text-weight='5'] .font-normal,
+html[data-text-weight='5'] .font-medium { font-weight: 700; }
+html[data-text-weight='5'] .font-semibold { font-weight: 800; }
+html[data-text-weight='5'] .font-bold,
+html[data-text-weight='5'] .font-extrabold,
+html[data-text-weight='5'] .font-black { font-weight: 900; }
+
+html[data-text-weight='6'] .font-light,
+html[data-text-weight='6'] .font-normal,
+html[data-text-weight='6'] .font-medium,
+html[data-text-weight='6'] .font-semibold { font-weight: 800; }
+html[data-text-weight='6'] .font-bold,
+html[data-text-weight='6'] .font-extrabold,
+html[data-text-weight='6'] .font-black,
+html[data-text-weight='6'] h1,
+html[data-text-weight='6'] h2,
+html[data-text-weight='6'] h3 { font-weight: 900; }
+
+html[data-text-weight='7'] .font-light,
+html[data-text-weight='7'] .font-normal,
+html[data-text-weight='7'] .font-medium,
+html[data-text-weight='7'] .font-semibold { font-weight: 800; }
+html[data-text-weight='7'] .font-bold,
+html[data-text-weight='7'] .font-extrabold,
+html[data-text-weight='7'] .font-black,
+html[data-text-weight='7'] h1,
+html[data-text-weight='7'] h2,
+html[data-text-weight='7'] h3 { font-weight: 900; }
+
+html[data-text-weight='8'] .font-light,
+html[data-text-weight='8'] .font-normal,
+html[data-text-weight='8'] .font-medium,
+html[data-text-weight='8'] .font-semibold,
+html[data-text-weight='8'] .font-bold,
+html[data-text-weight='8'] .font-extrabold,
+html[data-text-weight='8'] .font-black,
+html[data-text-weight='8'] h1,
+html[data-text-weight='8'] h2,
+html[data-text-weight='8'] h3,
+html[data-text-weight='9'] .font-light,
+html[data-text-weight='9'] .font-normal,
+html[data-text-weight='9'] .font-medium,
+html[data-text-weight='9'] .font-semibold,
+html[data-text-weight='9'] .font-bold,
+html[data-text-weight='9'] .font-extrabold,
+html[data-text-weight='9'] .font-black,
+html[data-text-weight='9'] h1,
+html[data-text-weight='9'] h2,
+html[data-text-weight='9'] h3,
+html[data-text-weight='10'] .font-light,
+html[data-text-weight='10'] .font-normal,
+html[data-text-weight='10'] .font-medium,
+html[data-text-weight='10'] .font-semibold,
+html[data-text-weight='10'] .font-bold,
+html[data-text-weight='10'] .font-extrabold,
+html[data-text-weight='10'] .font-black,
+html[data-text-weight='10'] h1,
+html[data-text-weight='10'] h2,
+html[data-text-weight='10'] h3 {
+  font-weight: 900;
+}
+
+
+

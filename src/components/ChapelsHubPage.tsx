@@ -1,0 +1,1154 @@
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { LazyErrorBoundary, lazyWithRetry } from './LazyBoundary';
+import { ExportPhotoButton } from './ExportPhotoButton';
+import { Church, Users, Baby, BarChart3, ArrowLeft, Send, Target, Sparkles, HeartHandshake, UserCheck, Download, Award, ShieldCheck } from 'lucide-react';
+import {
+  AnnualPlanItem,
+  ChoirMember,
+  ChurchChild,
+  ChurchMember,
+  DepartmentWorkspaceData,
+  MinistrySubmission,
+  OrgUnitId,
+  PageSettingsConfig,
+  PageSettingsMap,
+  PlanDispatchItem,
+  Role,
+  SpiritualMasterPlanSheetData,
+  SpiritualMember,
+  Student,
+  Teacher
+} from '../types';
+import { DEFAULT_CHAPELS } from '../constants/initialData';
+import { createEmptyDepartmentWorkspaceData } from '../constants/churchStructure';
+import { computeChurchOverviewStatistics } from '../utils/churchOverviewStats';
+import { computeChapelYouthWomenStats } from '../utils/chapelDemographics';
+import { BulkAgeIncrementOptions, BulkAgeIncrementStats } from '../utils/ageUpdater';
+import { NameScriptMode } from '../utils/amharicTransliterator';
+import { useLanguage } from '../context/LanguageContext';
+import { mapToOfficialChapel } from '../utils/amharicSearchAndChapel';
+import { generateUniqueId } from '../utils/idGenerator';
+import { syncChurchMemberToEvangelismRecords } from '../utils/memberMinistryProfile';
+import { ChurchMasterTab } from './ChurchMasterTab';
+import { ChurchChildrenTab } from './ChurchChildrenTab';
+import { ChurchStatisticsDashboardTab } from './ChurchStatisticsDashboardTab';
+import { MinistrySubmissionsPanel } from './MinistrySubmissionsPanel';
+import { UnifiedPlanManager } from './UnifiedPlanManager';
+import { ConsolidatedPlansMatrix } from './ConsolidatedPlansMatrix';
+import { ChapelYouthRegistryTab, ChapelWomenRegistryTab } from './ChapelYouthWomenTabs';
+import { ChapelLeadersTab } from './ChapelLeadersTab';
+import { UnitLeadersRosterTab } from './UnitLeadersRosterTab';
+import { SpiritualMasterNarrativesFooter } from './SpiritualMasterPlanSheet';
+import { ChapelPerformanceAgreementPanel } from './ChapelPerformanceAgreementPanel';
+import {
+  annualPlansToMasterSheet,
+  ensureChapelMasterAnnualPlans,
+  exportSpiritualMasterPlanExcel,
+  extractMasterCodeFromPlan,
+  getFilledItemCountForSheet,
+  recomputeSection1TotalsOnPlans
+} from '../utils/spiritualMasterPlan';
+import {
+  PageCustomNoteBanner,
+  PageSettingField,
+  PageSettingsControl,
+  resolvePageSettings
+} from './PageSettingsControl';
+import { PageUsageGuideBar } from './PageUsageGuideBar';
+import { ChurchUnitCharterPanel } from './ChurchUnitCharterPanel';
+import { CompactMenuTabBar, CompactMenuItem } from './CompactMenuTabBar';
+
+const PlanSectorReceiverPanel = lazyWithRetry(() =>
+  import('./PlanDispatchPanel').then((m) => ({ default: m.PlanSectorReceiverPanel }))
+);
+
+interface ChapelsHubPageProps {
+  currentYear: string;
+  ageReferenceYear?: number;
+  currentUserRole: Role;
+  chapelList: string[];
+  classList: string[];
+  studentsByClass: { [className: string]: Student[] };
+  churchMembers: ChurchMember[];
+  churchChildren: ChurchChild[];
+  // Locked to a specific chapel when logged in as that chapel's leader
+  lockedChapel?: string | null;
+  onBatchAddMembers: (members: ChurchMember[], mode?: 'append' | 'replace' | 'refresh_merge', baselineYear?: number) => void;
+  onAddMember: (member: Omit<ChurchMember, 'id'>) => ChurchMember | void;
+  onUpdateMember: (member: ChurchMember) => void;
+  onDeleteMember: (id: number) => void;
+  onResolveDuplicateMembers?: (
+    updatedPrimaries: ChurchMember[],
+    mergePairs: Array<{ fromId: number; intoId: number }>
+  ) => void;
+  onClearChurchMembers: (chapelFilter?: string) => void;
+  onAddChild: (c: Omit<ChurchChild, 'id'>) => void;
+  onUpdateChild: (c: ChurchChild) => void;
+  onDeleteChild: (id: number) => void;
+  onClearChurchChildren: (chapelFilter?: string | string[]) => void;
+  onBatchAddChildren: (children: Omit<ChurchChild, 'id'>[], mode?: 'append' | 'replace') => void;
+  onEnrollToSundaySchool: (child: ChurchChild, targetClass: string) => void;
+  onImportMissingStudentsToChurchChildren: (
+    students: {
+      name: string;
+      gender: string;
+      age: number | string;
+      className: string;
+      chapel?: string;
+      phone?: string;
+    }[]
+  ) => void;
+  onBulkIncrementAges?: (options: Omit<BulkAgeIncrementOptions, 'targetAcademicYear'>) => BulkAgeIncrementStats | null;
+  onDeleteChapel?: (chapelName: string) => void;
+  nameScriptMode?: NameScriptMode;
+  onChangeNameScriptMode?: (mode: NameScriptMode) => void;
+  onOpenTransliterator?: () => void;
+  submissions?: MinistrySubmission[];
+  onCreateSubmission?: (payload: Omit<MinistrySubmission, 'id' | 'status' | 'submittedAt'>) => void;
+  onResubmitSubmission?: (id: number, updates: Partial<MinistrySubmission>) => void;
+  onDeleteSubmission?: (id: number) => void;
+  chapelPlansMap?: { [chapelName: string]: AnnualPlanItem[] };
+  onUpdateChapelPlans?: (chapelName: string, plans: AnnualPlanItem[]) => void;
+  departmentDataMap?: { [unitId: string]: DepartmentWorkspaceData };
+  teachers?: Teacher[];
+  choirMembers?: ChoirMember[];
+  spiritualMembers?: SpiritualMember[];
+  childrenPlans?: AnnualPlanItem[];
+  planDispatches?: PlanDispatchItem[];
+  onAcceptDispatch?: (dispatchId: number, mode: 'append' | 'replace') => void;
+  onReturnDispatch?: (dispatchId: number, note: string) => void;
+  onUpdateDepartmentData?: (
+    unitId: OrgUnitId,
+    updater: (prev: DepartmentWorkspaceData) => DepartmentWorkspaceData
+  ) => void;
+  pageSettingsMap?: PageSettingsMap;
+  onUpdatePageSettings?: (pageKey: string, next: PageSettingsConfig) => void;
+  navigationTrigger?: { nonce: number; subTab?: string; chapelName?: string } | null;
+}
+
+type ChapelTabId = 'overview_all' | 'stats' | 'members' | 'children' | 'youth' | 'women' | 'chapel_leaders' | 'plans' | 'performance_agreement' | 'bylaws' | 'submissions';
+
+export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
+  currentYear,
+  ageReferenceYear = 2017,
+  currentUserRole,
+  chapelList = DEFAULT_CHAPELS,
+  classList,
+  studentsByClass,
+  churchMembers,
+  churchChildren,
+  lockedChapel,
+  onBatchAddMembers,
+  onAddMember,
+  onUpdateMember,
+  onDeleteMember,
+  onResolveDuplicateMembers,
+  onClearChurchMembers,
+  onAddChild,
+  onUpdateChild,
+  onDeleteChild,
+  onClearChurchChildren,
+  onBatchAddChildren,
+  onEnrollToSundaySchool,
+  onImportMissingStudentsToChurchChildren,
+  onBulkIncrementAges,
+  onDeleteChapel,
+  nameScriptMode,
+  onChangeNameScriptMode,
+  onOpenTransliterator,
+  submissions = [],
+  onCreateSubmission,
+  onResubmitSubmission,
+  onDeleteSubmission,
+  chapelPlansMap = {},
+  onUpdateChapelPlans,
+  departmentDataMap = {},
+  teachers = [],
+  choirMembers = [],
+  spiritualMembers = [],
+  childrenPlans = [],
+  planDispatches = [],
+  onAcceptDispatch,
+  onReturnDispatch,
+  onUpdateDepartmentData,
+  pageSettingsMap,
+  onUpdatePageSettings,
+  navigationTrigger
+}) => {
+  const { t, unitName, chapelLabel } = useLanguage();
+  const officialLockedChapel = lockedChapel ? mapToOfficialChapel(lockedChapel) : null;
+  const [selectedChapel, setSelectedChapel] = useState<string | null>(officialLockedChapel);
+  const effectiveChapelScope = officialLockedChapel || selectedChapel;
+  const chapelPageKey = effectiveChapelScope ? `chapel:${effectiveChapelScope}` : 'chapelsHub';
+
+  const chapelSettingsFields: PageSettingField[] = useMemo(() => {
+    const isScoped = Boolean(effectiveChapelScope || officialLockedChapel);
+    return [
+      {
+        key: 'defaultSubTab',
+        type: 'select',
+        sectionAm: 'የቻፕል ገጽ ነባሪ ክፍል',
+        sectionEn: 'Default Starting Tab',
+        labelAm: 'ገጹ ሲከፈት መጀመሪያ የሚታይ ክፍል',
+        labelEn: 'Default Sub-Tab on Open',
+        defaultValue: isScoped ? 'children' : 'overview_all',
+        options: [
+          ...(!isScoped
+            ? [{ value: 'overview_all', labelAm: 'የ10ሩም ቻፕሎች ማውጫ', labelEn: 'All 10 Chapels Overview' }]
+            : []),
+          { value: 'children', labelAm: 'የልጆች ቋት (0–14)', labelEn: 'Children Registry (0–14)' },
+          { value: 'youth', labelAm: 'የወጣቶች ቋት (15–29)', labelEn: 'Youth Registry (15–29)' },
+          { value: 'women', labelAm: 'የሴቶች ቋት', labelEn: 'Women Registry' },
+          { value: 'members', labelAm: 'የአባላት ቋት', labelEn: 'Members Registry' },
+          { value: 'chapel_leaders', labelAm: 'የቻፕል መሪዎች (7 ክፍሎች)', labelEn: 'Chapel Leaders (7 Groups)' },
+          { value: 'stats', labelAm: 'ስታቲስቲክስ', labelEn: 'Statistics' },
+          { value: 'plans', labelAm: 'ዕቅድና ክንውን', labelEn: 'Plans & Execution' },
+          { value: 'performance_agreement', labelAm: 'የአገልጋዮች ግብ ስምምነት', labelEn: 'Servant Agreements' },
+          { value: 'submissions', labelAm: 'ለመንፈሳዊ ዘርፍ መላኪያ', labelEn: 'Send to Spiritual Council' }
+        ]
+      },
+      {
+        key: 'showChapelPerformanceAgreement',
+        type: 'boolean',
+        sectionAm: 'የሚታዩ ገጾችና ስታቲስቲክስ',
+        sectionEn: 'Tabs & Quick Statistics',
+        labelAm: 'የአገልጋዮች ግብ ስምምነት (Performance Agreement) ክፍል አሳይ',
+        labelEn: 'Show Servant Performance Agreement Tab',
+        defaultValue: true
+      },
+      {
+        key: 'showSpiritualParticipationStats',
+        type: 'boolean',
+        sectionAm: 'የሚታዩ ገጾችና ስታቲስቲክስ',
+        sectionEn: 'Tabs & Quick Statistics',
+        labelAm: 'የጥምቀት፣ የጌታ እራት እና የአስራት ተሳትፎ አጭር መግለጫ አናት ላይ አሳይ',
+        labelEn: 'Show Baptism, Lord’s Supper & Tithe Participation Summary Strip',
+        defaultValue: true
+      },
+      {
+        key: 'compactTables',
+        type: 'boolean',
+        sectionAm: 'የገጽ አቀማመጥ',
+        sectionEn: 'Table Layout',
+        labelAm: 'የተጠጋጉ የሠንጠረዥ ረድፎች (Compact Rows)',
+        labelEn: 'Use Compact Table Rows',
+        defaultValue: false
+      }
+    ];
+  }, [effectiveChapelScope, officialLockedChapel]);
+
+  const resolvedSettings = useMemo(
+    () => resolvePageSettings(chapelSettingsFields, pageSettingsMap?.[chapelPageKey]),
+    [chapelSettingsFields, pageSettingsMap, chapelPageKey]
+  );
+
+  const [activeTab, setActiveTab] = useState<ChapelTabId>(() => {
+    const def = pageSettingsMap?.[chapelPageKey]?.defaultSubTab as ChapelTabId | undefined;
+    if (def && (!effectiveChapelScope || def !== 'overview_all')) return def;
+    return officialLockedChapel ? 'children' : 'overview_all';
+  });
+
+  useEffect(() => {
+    const def = pageSettingsMap?.[chapelPageKey]?.defaultSubTab as ChapelTabId | undefined;
+    if (def) {
+      if ((effectiveChapelScope || officialLockedChapel) && def === 'overview_all') {
+        setActiveTab('children');
+      } else {
+        setActiveTab(def);
+      }
+    }
+  }, [chapelPageKey, pageSettingsMap, effectiveChapelScope, officialLockedChapel]);
+
+  useEffect(() => {
+    if (activeTab === 'performance_agreement' && resolvedSettings.showChapelPerformanceAgreement === false) {
+      setActiveTab(effectiveChapelScope ? 'children' : 'overview_all');
+    }
+  }, [activeTab, resolvedSettings.showChapelPerformanceAgreement, effectiveChapelScope]);
+
+  useEffect(() => {
+    if (!navigationTrigger?.nonce) return;
+    if (navigationTrigger.chapelName && !officialLockedChapel) {
+      setSelectedChapel(mapToOfficialChapel(navigationTrigger.chapelName));
+    }
+    if (navigationTrigger.subTab) {
+      setActiveTab(navigationTrigger.subTab as ChapelTabId);
+    }
+  }, [
+    navigationTrigger?.nonce,
+    navigationTrigger?.subTab,
+    navigationTrigger?.chapelName,
+    officialLockedChapel
+  ]);
+
+  const spiritualSummary = useMemo(() => {
+    const scoped = effectiveChapelScope
+      ? churchMembers.filter((m) => mapToOfficialChapel(m.chapel || '') === effectiveChapelScope)
+      : churchMembers;
+    const total = scoped.length;
+    const baptized = scoped.filter((m) => Boolean(m.isBaptized)).length;
+    const lordsSupper = scoped.filter((m) => Boolean(m.takesLordsSupper)).length;
+    const tithe = scoped.filter((m) => Boolean(m.paysTithe)).length;
+    const pct = (v: number) => (total > 0 ? Math.round((v / total) * 100) : 0);
+    return { total, baptized, lordsSupper, tithe, baptizedPct: pct(baptized), supperPct: pct(lordsSupper), tithePct: pct(tithe) };
+  }, [churchMembers, effectiveChapelScope]);
+
+  const rowPad = resolvedSettings.compactTables ? 'py-1.5' : 'py-3';
+
+  const chapelsWs = useMemo(
+    () => departmentDataMap.chapels_dept || createEmptyDepartmentWorkspaceData(),
+    [departmentDataMap]
+  );
+
+  const seededChapelPlans = useMemo(() => {
+    if (!effectiveChapelScope) return [];
+    return ensureChapelMasterAnnualPlans(
+      chapelPlansMap[effectiveChapelScope] || [],
+      currentYear,
+      chapelLabel(effectiveChapelScope),
+      chapelsWs.chapelMasterPlans?.[effectiveChapelScope]?.[currentYear]
+    );
+  }, [effectiveChapelScope, chapelPlansMap, currentYear, chapelLabel, chapelsWs.chapelMasterPlans]);
+
+  const saveUnifiedChapelPlans = (targetChapel: string, nextPlans: AnnualPlanItem[]) => {
+    if (onUpdateDepartmentData) {
+      onUpdateDepartmentData('chapels_dept', (prev) => {
+        const prevMasterMap = prev.chapelMasterPlans || {};
+        const prevChapelYears = prevMasterMap[targetChapel] || {};
+        const baseSheet = prevChapelYears[currentYear];
+        const nextSheet = annualPlansToMasterSheet(nextPlans, currentYear, baseSheet, false);
+        return {
+          ...prev,
+          chapelPlans: {
+            ...(prev.chapelPlans || {}),
+            [targetChapel]: nextPlans
+          },
+          chapelMasterPlans: {
+            ...prevMasterMap,
+            [targetChapel]: {
+              ...prevChapelYears,
+              [currentYear]: nextSheet
+            }
+          }
+        };
+      });
+    } else {
+      onUpdateChapelPlans?.(targetChapel, nextPlans);
+    }
+  };
+
+  const saveChapelMasterSheetMeta = (
+    targetChapel: string,
+    nextSheet: SpiritualMasterPlanSheetData
+  ) => {
+    onUpdateDepartmentData?.('chapels_dept', (prev) => {
+      const prevMasterMap = prev.chapelMasterPlans || {};
+      const prevChapelYears = prevMasterMap[targetChapel] || {};
+      return {
+        ...prev,
+        chapelMasterPlans: {
+          ...prevMasterMap,
+          [targetChapel]: {
+            ...prevChapelYears,
+            [currentYear]: nextSheet
+          }
+        }
+      };
+    });
+  };
+
+  const handleAutoFillSection1IntoUnified = (targetChapel: string) => {
+    const matchingMembers = churchMembers.filter(
+      (m) => mapToOfficialChapel(m.chapel || '') === targetChapel
+    );
+    const matchingChildren = churchChildren.filter(
+      (c) => mapToOfficialChapel(c.chapel || '') === targetChapel
+    );
+    const youthCount = matchingMembers.filter(
+      (m) =>
+        m.isYouth ||
+        (m.age !== undefined &&
+          m.age !== '' &&
+          Number(m.age) >= 15 &&
+          Number(m.age) <= 35)
+    ).length;
+    const headCount = Math.max(0, matchingMembers.length - youthCount);
+    const childCount = matchingChildren.length;
+
+    const updated = seededChapelPlans.map((p) => {
+      const code = extractMasterCodeFromPlan(p);
+      if (code === '1.1') {
+        return { ...p, yearPlan: headCount, q1Plan: headCount, q2Plan: 0, q3Plan: 0, q4Plan: 0 };
+      }
+      if (code === '1.2') {
+        return { ...p, yearPlan: youthCount, q1Plan: youthCount, q2Plan: 0, q3Plan: 0, q4Plan: 0 };
+      }
+      if (code === '1.3') {
+        return { ...p, yearPlan: childCount, q1Plan: childCount, q2Plan: 0, q3Plan: 0, q4Plan: 0 };
+      }
+      return p;
+    });
+    saveUnifiedChapelPlans(targetChapel, recomputeSection1TotalsOnPlans(updated, currentYear));
+  };
+  const allChapelLeaders = useMemo(() => chapelsWs.chapelLeaders || [], [chapelsWs.chapelLeaders]);
+  const scopedChapelLeadersCount = useMemo(
+    () =>
+      effectiveChapelScope
+        ? allChapelLeaders.filter((l) => l.chapel === effectiveChapelScope).length
+        : allChapelLeaders.length,
+    [allChapelLeaders, effectiveChapelScope]
+  );
+  const deptLeaders = useMemo(() => chapelsWs.leaders || [], [chapelsWs.leaders]);
+
+  const overviewStats = useMemo(
+    () =>
+      computeChurchOverviewStatistics({
+        currentYear,
+        classList,
+        studentsByClass,
+        churchMembers,
+        churchChildren,
+        chapelList,
+        scopedChapel: officialLockedChapel
+      }),
+    [currentYear, classList, studentsByClass, churchMembers, churchChildren, chapelList, officialLockedChapel]
+  );
+
+  const visibleChapelRows = useMemo(
+    () => overviewStats.chapelRows.filter((r) => !r.isUnassignedBucket),
+    [overviewStats.chapelRows]
+  );
+
+  const youthWomenByChapel = useMemo(
+    () => computeChapelYouthWomenStats(churchMembers, chapelList, currentYear),
+    [churchMembers, chapelList, currentYear]
+  );
+
+  const pendingChapelDispatches = useMemo(() => {
+    return planDispatches.filter((d) => {
+      if (d.targetUnitId !== 'chapels_dept' || d.status !== 'pending') return false;
+      if (effectiveChapelScope) return d.targetChapel === effectiveChapelScope;
+      return true;
+    });
+  }, [planDispatches, effectiveChapelScope]);
+
+  const chapelsOverviewRef = useRef<HTMLElement>(null);
+
+  return (
+    <div className="space-y-5">
+      {pendingChapelDispatches.length > 0 && activeTab !== 'plans' && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="text-xs font-extrabold text-amber-950 flex items-center gap-2">
+            <Target className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              {t(
+                `ከማዕከል የተላከ ${pendingChapelDispatches.length} አዲስ የቻፕል ዕቅድ መቀበያ ውስጥ ይጠብቃል!`,
+                `${pendingChapelDispatches.length} new dispatched chapel plan(s) waiting for acceptance!`
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('plans')}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold cursor-pointer"
+          >
+            {t('ዕቅዱን ክፈትና ተቀበል →', 'Open & Accept Plan →')}
+          </button>
+        </div>
+      )}
+      {/* Header & Chapel Selector */}
+      <section className="bg-gradient-to-br from-amber-50/85 via-white to-sky-50/60 border border-amber-200/90 rounded-2xl p-5 sm:p-6 print:hidden shadow-xs space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-500 whitespace-nowrap overflow-x-auto">
+              {unitName('elders_council')} / {unitName('spiritual_council')} /{' '}
+              <span className="text-blue-900 font-bold">
+                {unitName('chapels_dept')}
+                {effectiveChapelScope ? ` / ${chapelLabel(effectiveChapelScope)}` : ''}
+              </span>
+            </div>
+            <h2
+              title={
+                effectiveChapelScope
+                  ? t(
+                      `${effectiveChapelScope} — የአባላት፣ የልጆችና የቤተሰብ ገጽ`,
+                      `${chapelLabel(effectiveChapelScope)} — Members, Children & Plans`
+                    )
+                  : t('የ10ሩም ቻፕሎች አገልግሎት ማዕከል', 'All 10 Chapels Ministry Hub')
+              }
+              className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2 min-w-0"
+            >
+              <Church className="w-5 h-5 text-blue-800 shrink-0" />
+              <span className="sm:whitespace-nowrap truncate">
+                {effectiveChapelScope
+                  ? t(
+                      `${effectiveChapelScope} — የአባላት፣ የልጆችና የቤተሰብ ገጽ`,
+                      `${chapelLabel(effectiveChapelScope)} — Members, Children & Plans`
+                    )
+                  : t('የ10ሩም ቻፕሎች አገልግሎት ማዕከል', 'All 10 Chapels Ministry Hub')}
+              </span>
+            </h2>
+            <p className="text-xs text-slate-600 truncate">
+              {officialLockedChapel
+                ? t(
+                    `የ${officialLockedChapel} መረጃ ብቻ በልዩ መግቢያ ቁልፍ ተለይቶ ቀርቧል።`,
+                    `Restricted to ${chapelLabel(officialLockedChapel)} data only.`
+                  )
+                : t(
+                    'በሲስተሙ ውስጥ ያሉትን 10ሩም ቻፕሎች (ኤልሮኢ፣ ሻሎም፣ ቤቴል፣ ያህዌ፣ ኤዴን፣ አቤንኤዘር፣ ርኆቦት፣ ኤልሻዳይ፣ ሩሐማ፣ አዶናይ) በዚህ ስር ይከታተሉ።',
+                    'Monitor and manage all 10 church chapels, plans, execution reports, members, and children under one hub.'
+                  )}
+            </p>
+            <PageCustomNoteBanner note={resolvedSettings.customHeaderNote} />
+            {resolvedSettings.showSpiritualParticipationStats !== false && spiritualSummary.total > 0 && (
+              <div className="pt-1 flex items-center gap-3 text-[11px] font-bold tabular-nums overflow-x-auto whitespace-nowrap">
+                <span className="text-blue-900 shrink-0">
+                  {t('የተጠመቁ፦', 'Baptized:')} {spiritualSummary.baptized}/{spiritualSummary.total} ({spiritualSummary.baptizedPct}%)
+                </span>
+                <span className="text-slate-300">·</span>
+                <span className="text-emerald-900 shrink-0">
+                  {t('የጌታ እራት፦', 'Lord’s Supper:')} {spiritualSummary.lordsSupper}/{spiritualSummary.total} ({spiritualSummary.supperPct}%)
+                </span>
+                <span className="text-slate-300">·</span>
+                <span className="text-amber-900 shrink-0">
+                  {t('አስራት፦', 'Tithe:')} {spiritualSummary.tithe}/{spiritualSummary.total} ({spiritualSummary.tithePct}%)
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!officialLockedChapel && effectiveChapelScope && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedChapel(null);
+                  setActiveTab('overview_all');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('ወደ 10ሩም ቻፕሎች ማውጫ ተመለስ', 'Back to All 10 Chapels')}</span>
+              </button>
+            )}
+            {onUpdatePageSettings && (
+              <PageSettingsControl
+                pageKey={chapelPageKey}
+                pageTitleAm={
+                  effectiveChapelScope
+                    ? `የ${chapelLabel(effectiveChapelScope)} ገጽ ማስተካከያ`
+                    : 'የ10ሩም ቻፕሎች ማዕከል ማስተካከያ'
+                }
+                pageTitleEn={
+                  effectiveChapelScope
+                    ? `${chapelLabel(effectiveChapelScope)} Settings`
+                    : 'All 10 Chapels Hub Settings'
+                }
+                pageSubtitleAm="ለዚህ ቻፕል / ማዕከል የራሱን ነባሪ ክፍል፣ የግብ ስምምነት ዕይታ እና መንፈሳዊ ተሳትፎ መግለጫ ያስተካክሉ"
+                pageSubtitleEn="Customize default view, performance agreement tab & spiritual stats strip for this chapel"
+                fields={chapelSettingsFields}
+                settings={resolvedSettings}
+                onSaveSettings={(next) => onUpdatePageSettings(chapelPageKey, next)}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Horizontal Navigation Strip + More Menu */}
+        <div className="pt-3 border-t border-amber-100/90">
+          {(() => {
+            const chapelMenuItems: CompactMenuItem[] = [
+              ...(!officialLockedChapel
+                ? [{ id: 'overview_all', label: t('ሁሉም 10ሩ ቻፕሎች', 'All 10 Chapels'), icon: Church }]
+                : []),
+              {
+                id: 'children',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} ልጆች ቋት`, `${chapelLabel(effectiveChapelScope)} Children`)
+                  : t('የቻፕሎች ልጆች ቋት', 'Chapels Children Registry'),
+                icon: Baby
+              },
+              {
+                id: 'youth',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} ወጣቶች ቋት`, `${chapelLabel(effectiveChapelScope)} Youth`)
+                  : t('የቻፕሎች ወጣቶች ቋት', 'Chapels Youth Registry'),
+                icon: Sparkles
+              },
+              {
+                id: 'women',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} ሴቶች ቋት`, `${chapelLabel(effectiveChapelScope)} Women`)
+                  : t('የቻፕሎች ሴቶች ቋት', 'Chapels Women Registry'),
+                icon: HeartHandshake
+              },
+              {
+                id: 'members',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} አባላት ቋት`, `${chapelLabel(effectiveChapelScope)} Members`)
+                  : t('የቻፕሎች አባላት ቋት', 'Chapels Members Registry'),
+                icon: Users
+              },
+              {
+                id: 'chapel_leaders',
+                label: effectiveChapelScope
+                  ? t(
+                      `የ${effectiveChapelScope} መሪዎች (7 ክፍሎች · ${scopedChapelLeadersCount})`,
+                      `${chapelLabel(effectiveChapelScope)} Leaders (${scopedChapelLeadersCount})`
+                    )
+                  : t(
+                      `የቻፕሎች መሪዎች (7ቱ ክፍሎች · ${scopedChapelLeadersCount})`,
+                      `Chapel Leaders (7 Groups · ${scopedChapelLeadersCount})`
+                    ),
+                icon: UserCheck
+              },
+              {
+                id: 'stats',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} ስታቲስቲክስ`, `${chapelLabel(effectiveChapelScope)} Statistics`)
+                  : t('የቻፕሎች ስታቲስቲክስ', 'Chapels Statistics'),
+                icon: BarChart3
+              },
+              {
+                id: 'plans',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} ዕቅድና ክንውን`, `${chapelLabel(effectiveChapelScope)} Plans & Execution`)
+                  : t('ዕቅድና ክንውን (የ10ሩም ቻፕሎች)', 'Plans & Execution (10 Chapels)'),
+                icon: Target,
+                badge: pendingChapelDispatches.length > 0 ? pendingChapelDispatches.length : undefined,
+                badgeHighlight: pendingChapelDispatches.length > 0
+              },
+              ...(resolvedSettings.showChapelPerformanceAgreement !== false
+                ? [
+                    {
+                      id: 'performance_agreement',
+                      label: effectiveChapelScope
+                        ? t(
+                            `የ${effectiveChapelScope} አገልጋዮች ግብ ስምምነት`,
+                            `${chapelLabel(effectiveChapelScope)} Performance Agreement`
+                          )
+                        : t(
+                            `የአገልጋዮች ግብ ስምምነት (${chapelList.length} ቻፕሎች)`,
+                            `Servant Agreements (${chapelList.length} Chapels)`
+                          ),
+                      icon: Award
+                    }
+                  ]
+                : []),
+              { id: 'bylaws', label: t('መተዳደሪያ ደንብ እና መመሪያ', 'Bylaws & Guide'), icon: ShieldCheck },
+              { id: 'submissions', label: t('ለመንፈሳዊ ዘርፍ መላኪያ', 'Send to Spiritual Council'), icon: Send }
+            ];
+
+            return (
+              <CompactMenuTabBar
+                items={chapelMenuItems}
+                activeId={activeTab}
+                onSelect={(id) => setActiveTab(id as typeof activeTab)}
+                maxInline={5}
+                activeButtonClass="bg-blue-900 text-white shadow-xs"
+                inactiveButtonClass="bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-100"
+              />
+            );
+          })()}
+        </div>
+      </section>
+
+      <PageUsageGuideBar
+        pageKey="chapels_dept"
+        contextualNoteAm={
+          effectiveChapelScope
+            ? `አሁን የሚታየው የ${chapelLabel(effectiveChapelScope)} ቻፕል ብቻ መረጃ ነው።`
+            : 'አሁን የ10ሩም ቻፕሎች አጠቃላይ እይታ ላይ ነዎት፤ አንድን ቻፕል ለብቻው ለማስተዳደር ከታች ስሙን ይጫኑ።'
+        }
+        contextualNoteEn={
+          effectiveChapelScope
+            ? `Currently scoped to ${chapelLabel(effectiveChapelScope)} Chapel only.`
+            : 'Viewing all 10 chapels together. Click any chapel card below to manage its dedicated workspace.'
+        }
+      />
+
+      {/* Directory Grid of all 10 Chapels */}
+      {activeTab === 'overview_all' && !officialLockedChapel && (
+        <section ref={chapelsOverviewRef} className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {t('የ10ሩም ቻፕሎች የቤተሰብ፣ የአባላት እና የልጆች (0–14) ማውጫ', 'Directory of All 10 Chapels: Households, Members & Children (0–14)')}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t(
+                  'የአንድን ቻፕል አባላት፣ ልጆች፣ ስታቲስቲክስ ወይም ዕቅድና ክንውን ለብቻው ለማየት ከቻፕሉ ስም ላይ ይጫኑ',
+                  'Select Members, Children, Statistics, or Plans & Execution for any chapel'
+                )}
+              </p>
+            </div>
+            <div className="print:hidden shrink-0">
+              <ExportPhotoButton
+                targetRef={chapelsOverviewRef}
+                fileName={`የ10ሩም_ቻፕሎች_ማውጫ_${currentYear}`}
+                variant="secondary"
+              />
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                  <th className="py-3 px-4 text-left">{t('ተ.ቁ', '#')}</th>
+                  <th className="py-3 px-4 text-left">{t('የቻፕል ስም', 'Chapel Name')}</th>
+                  <th className="py-3 px-3 text-right">{t('ጠቅላላ ቤተሰብ', 'Households')}</th>
+                  <th className="py-3 px-3 text-right">{t('አባላት (ወ/ሴ/ድምር)', 'Members (M/F/Total)')}</th>
+                  <th className="py-3 px-3 text-right">{t('ልጆች 0–14', 'Children 0–14')}</th>
+                  <th className="py-3 px-3 text-right">{t('ወጣቶች 15–29', 'Youth 15–29')}</th>
+                  <th className="py-3 px-3 text-right">{t('ሴቶች (ባለትዳር / አባወራ)', 'Women (Married / Head)')}</th>
+                  <th className="py-3 px-4 text-right">{t('ቻፕሉን ክፈት', 'Open Chapel')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleChapelRows.map((row, idx) => {
+                  const yw = youthWomenByChapel.get(row.chapelName);
+                  return (
+                    <tr key={row.chapelName} className="hover:bg-slate-50/70">
+                      <td className={`${rowPad} px-4 text-slate-500 tabular-nums`}>{idx + 1}</td>
+                      <td className={`${rowPad} px-4 font-extrabold text-slate-900`}>{chapelLabel(row.chapelName)}</td>
+                      <td className={`${rowPad} px-3 text-right font-bold text-slate-800 tabular-nums`}>
+                        {row.totalHouseholds.toLocaleString()}
+                      </td>
+                      <td className={`${rowPad} px-3 text-right tabular-nums text-slate-700`}>
+                        {t('ወ', 'M')} {row.members.male} · {t('ሴ', 'F')} {row.members.female} ·{' '}
+                        <strong className="text-slate-900">{row.members.total}</strong>
+                      </td>
+                      <td className={`${rowPad} px-3 text-right tabular-nums text-slate-700`}>
+                        {t('ወ', 'M')} {row.children.male} · {t('ሴ', 'F')} {row.children.female} ·{' '}
+                        <strong className="text-slate-900">{row.children.total}</strong>
+                      </td>
+                      <td className={`${rowPad} px-3 text-right tabular-nums text-slate-700`}>
+                        {t('ወ', 'M')} {yw?.youthMale ?? 0} · {t('ሴ', 'F')} {yw?.youthFemale ?? 0} ·{' '}
+                        <strong className="text-blue-900">{yw?.youthTotal ?? 0}</strong>
+                      </td>
+                      <td className={`${rowPad} px-3 text-right tabular-nums text-slate-700 whitespace-nowrap`}>
+                        <span className="text-rose-800 font-bold">{yw?.womenMarried ?? 0}</span> /{' '}
+                        <span className="text-purple-800 font-bold">{yw?.womenFemaleHead ?? 0}</span>
+                      </td>
+                      <td className={`${rowPad} px-4 text-right whitespace-nowrap`}>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('children');
+                            }}
+                            className="text-xs font-bold text-amber-800 hover:underline cursor-pointer"
+                          >
+                            {t('ልጆች', 'Children')}
+                          </button>
+                          <span className="text-slate-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('youth');
+                            }}
+                            className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                          >
+                            {t('ወጣቶች', 'Youth')}
+                          </button>
+                          <span className="text-slate-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('women');
+                            }}
+                            className="text-xs font-bold text-rose-800 hover:underline cursor-pointer"
+                          >
+                            {t('ሴቶች', 'Women')}
+                          </button>
+                          <span className="text-slate-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('members');
+                            }}
+                            className="text-xs font-bold text-slate-700 hover:underline cursor-pointer"
+                          >
+                            {t('አባላት', 'Members')}
+                          </button>
+                          <span className="text-slate-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('chapel_leaders');
+                            }}
+                            className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+                          >
+                            {t('መሪዎች', 'Leaders')}
+                          </button>
+                          <span className="text-slate-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChapel(row.chapelName);
+                              setActiveTab('plans');
+                            }}
+                            className="text-xs font-bold text-indigo-800 hover:underline cursor-pointer"
+                          >
+                            {t('ዕቅድና ክንውን', 'Plans')}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'children' && (
+        <ChurchChildrenTab
+          currentYear={currentYear}
+          ageReferenceYear={ageReferenceYear}
+          classList={classList}
+          churchChildren={churchChildren}
+          churchMembers={churchMembers}
+          chapelList={chapelList}
+          studentsByClass={studentsByClass}
+          onAddChild={onAddChild}
+          onAddChurchMember={onAddMember}
+          onUpdateChild={onUpdateChild}
+          onDeleteChild={onDeleteChild}
+          onClearChurchChildren={onClearChurchChildren}
+          onBatchAddChildren={onBatchAddChildren}
+          onEnrollToSundaySchool={onEnrollToSundaySchool}
+          onImportMissingStudentsToChurchChildren={onImportMissingStudentsToChurchChildren}
+          onBulkIncrementAges={!effectiveChapelScope ? onBulkIncrementAges : undefined}
+          currentUserRole={currentUserRole}
+          loggedInChapel={effectiveChapelScope}
+          onDeleteChapel={onDeleteChapel}
+          nameScriptMode={nameScriptMode}
+          onChangeNameScriptMode={onChangeNameScriptMode}
+          onOpenTransliterator={onOpenTransliterator}
+        />
+      )}
+
+      {activeTab === 'youth' && (
+        <ChapelYouthRegistryTab
+          currentYear={currentYear}
+          churchMembers={churchMembers}
+          chapelList={chapelList}
+          loggedInChapel={effectiveChapelScope}
+          currentUserRole={currentUserRole}
+          onAddMember={onAddMember}
+          onUpdateMember={onUpdateMember}
+          onDeleteMember={onDeleteMember}
+          nameScriptMode={nameScriptMode}
+        />
+      )}
+
+      {activeTab === 'women' && (
+        <ChapelWomenRegistryTab
+          currentYear={currentYear}
+          churchMembers={churchMembers}
+          chapelList={chapelList}
+          loggedInChapel={effectiveChapelScope}
+          currentUserRole={currentUserRole}
+          onAddMember={onAddMember}
+          onUpdateMember={onUpdateMember}
+          onDeleteMember={onDeleteMember}
+          nameScriptMode={nameScriptMode}
+        />
+      )}
+
+      {activeTab === 'members' && (
+        <ChurchMasterTab
+          currentYear={currentYear}
+          ageReferenceYear={ageReferenceYear}
+          churchMembers={churchMembers}
+          chapelList={chapelList}
+          churchChildren={churchChildren}
+          studentsByClass={studentsByClass}
+          classList={classList}
+          departmentDataMap={departmentDataMap}
+          teachers={teachers}
+          choirMembers={choirMembers}
+          spiritualMembers={spiritualMembers}
+          onBatchAddMembers={onBatchAddMembers}
+          onAddMember={onAddMember}
+          onUpdateMember={onUpdateMember}
+          onUpdateEvangelismMemberStatus={(member, nextStatus) =>
+            onUpdateDepartmentData?.('evangelism', (prev) => ({
+              ...prev,
+              members: syncChurchMemberToEvangelismRecords(
+                prev.members || [],
+                member,
+                nextStatus,
+                generateUniqueId
+              )
+            }))
+          }
+          onDeleteMember={onDeleteMember}
+          onResolveDuplicateMembers={onResolveDuplicateMembers}
+          onClearChurchMembers={() => onClearChurchMembers(effectiveChapelScope || undefined)}
+          onClearChurchChildren={() => onClearChurchChildren(effectiveChapelScope || undefined)}
+          onExtractChildrenToChildrenTab={onBatchAddChildren}
+          onBulkIncrementAges={!effectiveChapelScope ? onBulkIncrementAges : undefined}
+          currentUserRole={currentUserRole}
+          loggedInChapel={effectiveChapelScope}
+          nameScriptMode={nameScriptMode}
+          onChangeNameScriptMode={onChangeNameScriptMode}
+          onOpenTransliterator={onOpenTransliterator}
+        />
+      )}
+
+      {activeTab === 'chapel_leaders' && (
+        <div className="space-y-6">
+          <ChapelLeadersTab
+            currentYear={currentYear}
+            chapelList={chapelList}
+            scopedChapel={effectiveChapelScope}
+            chapelLeaders={allChapelLeaders}
+            churchMembers={churchMembers}
+            onSaveChapelLeaders={(nextChapelLeaders) =>
+              onUpdateDepartmentData?.('chapels_dept', (prev) => ({
+                ...prev,
+                chapelLeaders: nextChapelLeaders
+              }))
+            }
+          />
+          {!effectiveChapelScope && (
+            <UnitLeadersRosterTab
+              unitTitle={t(
+                'የ10ሩም ቻፕሎች አገልግሎት ዘርፍ አጠቃላይ አመራር ኮሚቴ',
+                'Chapels Department Overall Leadership Committee'
+              )}
+              currentYear={currentYear}
+              leaders={deptLeaders}
+              churchMembers={churchMembers}
+              onSaveLeaders={(nextLeaders) =>
+                onUpdateDepartmentData?.('chapels_dept', (prev) => ({
+                  ...prev,
+                  leaders: nextLeaders
+                }))
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {activeTab === 'stats' && (
+        <ChurchStatisticsDashboardTab
+          currentYear={currentYear}
+          classList={classList}
+          studentsByClass={studentsByClass}
+          churchMembers={churchMembers}
+          churchChildren={churchChildren}
+          chapelList={chapelList}
+          loggedInChapel={effectiveChapelScope}
+          departmentDataMap={departmentDataMap}
+          childrenPlans={childrenPlans}
+          submissions={submissions}
+          planDispatches={planDispatches}
+          pageSettings={pageSettingsMap?.[`${chapelPageKey}:stats`]}
+          onUpdatePageSettings={
+            onUpdatePageSettings
+              ? (next) => onUpdatePageSettings(`${chapelPageKey}:stats`, next)
+              : undefined
+          }
+        />
+      )}
+
+      {activeTab === 'plans' && (
+        effectiveChapelScope ? (
+          <UnifiedPlanManager
+            unitId="chapels_dept"
+            unitName={unitName('chapels_dept')}
+            currentYear={currentYear}
+            plans={seededChapelPlans}
+            chapelName={effectiveChapelScope}
+            onSavePlans={(nextPlans) => saveUnifiedChapelPlans(effectiveChapelScope, nextPlans)}
+            onMasterSheetImported={(importedSheet) => {
+              const existingMeta = chapelsWs.chapelMasterPlans?.[effectiveChapelScope]?.[currentYear];
+              saveChapelMasterSheetMeta(effectiveChapelScope, {
+                ...importedSheet,
+                narratives: importedSheet.narratives,
+                signOff: importedSheet.signOff?.reporterName ? importedSheet.signOff : existingMeta?.signOff || importedSheet.signOff
+              });
+            }}
+            onSendToSpiritual={onCreateSubmission}
+            planDispatches={planDispatches}
+            onAcceptDispatch={onAcceptDispatch}
+            onReturnDispatch={onReturnDispatch}
+            extraHeaderActions={
+              <>
+                {churchMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleAutoFillSection1IntoUnified(effectiveChapelScope)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{t('1.1–1.4 ከመረጃ ቋት ሙላ', 'Fill 1.1–1.4 from Registry')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sheet = annualPlansToMasterSheet(
+                      seededChapelPlans,
+                      currentYear,
+                      chapelsWs.chapelMasterPlans?.[effectiveChapelScope]?.[currentYear],
+                      false
+                    );
+                    exportSpiritualMasterPlanExcel({
+                      year: currentYear,
+                      sheet,
+                      subtitleLabel: chapelLabel(effectiveChapelScope),
+                      fileName: `የመንፈሳዊ_ዘርፍ_ዕቅድ_${chapelLabel(effectiveChapelScope)}_${currentYear}.xlsx`
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-800 hover:bg-sky-700 text-white cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{t('የ2019 ቋሚ Excel ቅጽ አውርድ', 'Download 2019 Excel Form')}</span>
+                </button>
+              </>
+            }
+            footerSlot={
+              <SpiritualMasterNarrativesFooter
+                currentYear={currentYear}
+                sheetData={chapelsWs.chapelMasterPlans?.[effectiveChapelScope]?.[currentYear]}
+                onSaveSheet={(nextSheet) => saveChapelMasterSheetMeta(effectiveChapelScope, nextSheet)}
+              />
+            }
+          />
+        ) : (
+          <div className="space-y-5">
+            {onAcceptDispatch && (
+              <LazyErrorBoundary compact>
+              <Suspense fallback={null}>
+                <PlanSectorReceiverPanel
+                  unitId="chapels_dept"
+                  unitName={unitName('chapels_dept')}
+                  currentYear={currentYear}
+                  dispatches={planDispatches}
+                  onAcceptDispatch={onAcceptDispatch}
+                  onReturnDispatch={onReturnDispatch}
+                />
+              </Suspense>
+              </LazyErrorBoundary>
+            )}
+            <section className="bg-white border border-slate-200 rounded-2xl p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {t('የአንድ ቻፕል ዕቅድና ክንውን ለመክፈት/ለመሙላት ከታች ይምረጡ', 'Select a Chapel to Prepare or Edit Plans & Execution')}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {t(
+                      'እያንዳንዱ ቻፕል የ2019 መንፈሳዊ ዘርፍ ቋሚ ዕቅድ ቅጽን መሙላት እና በExcel መቀበል/መላክ ይችላል።',
+                      'Each chapel fills the official Spiritual Sector Plan form (or imports Excel) and submits to Spiritual Council.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {chapelList.map((ch) => {
+                  const masterFilled = getFilledItemCountForSheet(chapelsWs.chapelMasterPlans?.[ch]?.[currentYear]);
+                  const count = (chapelPlansMap[ch] || []).length;
+                  return (
+                    <button
+                      key={ch}
+                      type="button"
+                      onClick={() => setSelectedChapel(ch)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-xs font-bold text-slate-800 cursor-pointer transition"
+                    >
+                      {chapelLabel(ch)}{' '}
+                      <span className="text-slate-500 font-semibold tabular-nums">
+                        ({masterFilled > 0 ? `${masterFilled} ቅጽ` : count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <ConsolidatedPlansMatrix
+              currentYear={currentYear}
+              submissions={submissions}
+              departmentDataMap={departmentDataMap}
+              childrenPlans={childrenPlans}
+              chapelList={chapelList}
+              onlyApproved={false}
+            />
+          </div>
+        )
+      )}
+
+      {activeTab === 'performance_agreement' && (
+        <ChapelPerformanceAgreementPanel
+          mode={effectiveChapelScope ? 'chapel_scoped' : 'chapels_overview'}
+          currentYear={currentYear}
+          chapelList={chapelList}
+          lockedChapel={effectiveChapelScope}
+          chapelPlansMap={chapelPlansMap}
+          departmentDataMap={departmentDataMap}
+          onUpdateDepartmentData={onUpdateDepartmentData}
+        />
+      )}
+
+      {activeTab === 'bylaws' && (
+        <ChurchUnitCharterPanel
+          unitId="chapels_dept"
+          currentYear={currentYear}
+          charterNotes={chapelsWs.unitCharterNotes}
+          customMandates={chapelsWs.unitCharterCustomMandates || {}}
+          plansCount={(chapelsWs.plans || []).length}
+          membersCount={overviewStats.membersSummary.total}
+          leadersCount={(chapelsWs.leaders || []).length}
+          activitiesCount={(chapelsWs.activities || []).length}
+          onSaveCharterNotes={(nextText) =>
+            onUpdateDepartmentData?.('chapels_dept', (prev) => ({
+              ...prev,
+              unitCharterNotes: nextText
+            }))
+          }
+          onSaveCustomMandates={(nextMap) =>
+            onUpdateDepartmentData?.('chapels_dept', (prev) => ({
+              ...prev,
+              unitCharterCustomMandates: nextMap
+            }))
+          }
+          onNavigateTab={(tab) => {
+            if (tab === 'leaders') setActiveTab('chapel_leaders');
+            else if (tab === 'plans' || tab === 'activities') setActiveTab('plans');
+            else setActiveTab('members');
+          }}
+        />
+      )}
+
+      {activeTab === 'submissions' && (
+        <MinistrySubmissionsPanel
+          mode="sender"
+          unitId="chapels_dept"
+          unitName={unitName('chapels_dept')}
+          currentYear={currentYear}
+          lockedChapel={effectiveChapelScope}
+          submissions={submissions}
+          availablePlans={effectiveChapelScope ? (chapelPlansMap[effectiveChapelScope] || []) : []}
+          activitiesSummaryText={
+            effectiveChapelScope
+              ? `${effectiveChapelScope} (${currentYear} ዓ/ም) ማጠቃለያ፦\n• አባላት፦ ${overviewStats.membersSummary.total} (ወንድ ${overviewStats.membersSummary.male} / ሴት ${overviewStats.membersSummary.female})\n• ልጆች (0–14)፦ ${overviewStats.childrenSummary.total}`
+              : `የ10ሩም ቻፕሎች (${currentYear} ዓ/ም) ማጠቃለያ፦\n• ጠቅላላ አባላት፦ ${overviewStats.membersSummary.total}\n• ጠቅላላ ልጆች (0–14)፦ ${overviewStats.childrenSummary.total}`
+          }
+          onCreateSubmission={onCreateSubmission}
+          onResubmitSubmission={onResubmitSubmission}
+          onDeleteSubmission={onDeleteSubmission}
+        />
+      )}
+    </div>
+  );
+};
+
