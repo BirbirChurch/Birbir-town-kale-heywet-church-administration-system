@@ -71,6 +71,8 @@ import {
 import {
   subscribeToAppData,
   syncAppDataToAppwrite,
+  reconnectAppwriteSync,
+  type SyncDiagnosticInfo,
   saveToLocalStorage,
   markLocalDataDirty,
   countStudentsInData,
@@ -178,6 +180,8 @@ export default function App() {
   const { t, unitName, chapelLabel } = useLanguage();
   const [appData, setAppData] = useState<AppData | null>(null);
   const [syncStatus, setSyncStatus] = useState<'connected' | 'saving' | 'offline' | 'error'>('connected');
+  const [syncDiag, setSyncDiag] = useState<SyncDiagnosticInfo | null>(null);
+  const [dismissedPermBanner, setDismissedPermBanner] = useState(false);
   const [currentYear, setCurrentYear] = useState<string>(() =>
     String(getCurrentEthiopianFiscalPlanYear())
   );
@@ -228,7 +232,7 @@ export default function App() {
   const [dismissedAgeBannerYear, setDismissedAgeBannerYear] = useState<string | null>(null);
   const [ageSyncFeedback, setAgeSyncFeedback] = useState<string>('');
 
-  // Connect to Appwrite Cloud Databases & Realtime
+  // Connect to Firebase Cloud Firestore & Realtime
   useEffect(() => {
     const unsubscribe = subscribeToAppData(
       (data) => {
@@ -237,8 +241,14 @@ export default function App() {
           setCurrentYear(data.years[data.years.length - 1]);
         }
       },
-      (status) => {
+      (status, diag) => {
         setSyncStatus(status);
+        if (diag) {
+          setSyncDiag(diag);
+          if (diag.status === 'connected') {
+            setDismissedPermBanner(false);
+          }
+        }
       }
     );
 
@@ -3059,7 +3069,7 @@ return () => {
         void syncAppDataToAppwrite(restored);
         setQuickJsonError('');
         setQuickJsonFeedback(
-          `✓ JSON ፋይል በተሳካ ሁኔታ ወደ Appwrite ገብቷል! (ተማሪዎች፦ ${countStudentsInData(restored)}፣ አባላት፦ ${restored.churchMembers?.length || 0}፣ ልጆች፦ ${restored.churchChildren?.length || 0})`
+          `✓ JSON ፋይል በተሳካ ሁኔታ ወደ Firebase ገብቷል! (ተማሪዎች፦ ${countStudentsInData(restored)}፣ አባላት፦ ${restored.churchMembers?.length || 0}፣ ልጆች፦ ${restored.churchChildren?.length || 0})`
         );
         setTimeout(() => setQuickJsonFeedback(''), 6000);
       } else {
@@ -3299,6 +3309,65 @@ return (
             onNotificationClick={handleNotificationClick}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
           />
+
+          {syncDiag?.status === 'permission_denied' &&
+            !dismissedPermBanner &&
+            (currentUserRole === 'admin' ||
+              (!loggedInChapel &&
+                currentUserRole !== 'teacher' &&
+                (loggedInUnit === 'general_assembly' ||
+                  loggedInUnit === 'elders_council' ||
+                  loggedInUnit === 'office' ||
+                  loggedInUnit === 'spiritual_council' ||
+                  loggedInUnit === 'children_ministry'))) && (
+              <div className="bg-rose-50 border-b border-rose-200 px-3 sm:px-6 py-2.5 text-xs text-rose-950 print:hidden">
+                <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 leading-relaxed">
+                    <span className="font-bold">
+                      {t('የFirebase Firestore ፍቃድ ተከልክሏል', 'Firebase Firestore permission denied')}
+                    </span>{' '}
+                    —{' '}
+                    <span className="font-mono text-[11px]">{syncDiag.projectId}</span>{' '}
+                    {t(
+                      '(`app_data/kaleheywet_data`)። በFirebase Console Rules ውስጥ ፍቃድ ይክፈቱ፤ እስከዚያ መረጃው በLocal Storage ይቀመጣል።',
+                      '(`app_data/kaleheywet_data`). Update your Firestore Rules to enable cloud sync; local edits stay saved in this browser.'
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <a
+                      href={`https://console.firebase.google.com/project/${syncDiag.projectId}/firestore/databases/-default-/rules`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="bg-rose-700 hover:bg-rose-600 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]"
+                    >
+                      {t('Rules ገጽ ክፈት ↗', 'Open Rules ↗')}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setIsSyncModalOpen(true)}
+                      className="bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+                    >
+                      {t('Rules ኮፒ አድርግ', 'Copy Rules')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reconnectAppwriteSync()}
+                      className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+                    >
+                      {t('እንደገና ሞክር', 'Retry')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedPermBanner(true)}
+                      className="text-rose-700 hover:text-rose-950 font-bold px-1.5 py-0.5 text-sm cursor-pointer"
+                      aria-label={t('ዝጋ', 'Dismiss')}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
           {/* Single-Line Scope, Name Script & JSON Menu Bar */}
           {appData && (

@@ -70,9 +70,9 @@ export const SYSTEM_WORKFLOW_PILLARS: SystemWorkflowPillar[] = [
     titleAm: 'መረጃ ማስገባት፣ Excel እና ራስ-ሰር ማስቀመጥ',
     titleEn: 'Data Entry, Excel & Auto-Save',
     descAm:
-      'አዲስ አባል፣ ተማሪ፣ እንቅስቃሴ ወይም ሂሳብ ሲመዘገብ ወዲያውኑ በኮምፒውተር/ስልክ እና በኦንላይን ዳታቤዝ (Appwrite) ይቀመጣል። አብዛኞቹ ገጾች በExcel/CSV መጫንና ማውረድ ያስችላሉ።',
+      'አዲስ አባል፣ ተማሪ፣ እንቅስቃሴ ወይም ሂሳብ ሲመዘገብ ወዲያውኑ በኮምፒውተር/ስልክ እና በኦንላይን ዳታቤዝ (Firebase Firestore) ይቀመጣል። አብዛኞቹ ገጾች በExcel/CSV መጫንና ማውረድ ያስችላሉ።',
     descEn:
-      'Every added or edited record saves automatically both locally and to Appwrite cloud. Most pages support direct Excel/CSV upload and export.'
+      'Every added or edited record saves automatically both locally and to Firebase Firestore cloud. Most pages support direct Excel/CSV upload and export.'
   },
   {
     stepNumber: '03',
@@ -138,8 +138,8 @@ export const PAGE_USER_GUIDES: Record<string, PageUserGuide> = {
       {
         labelAm: 'ዳታቤዝ & JSON',
         labelEn: 'Database & JSON',
-        descAm: 'ከAppwrite ጋር ግንኙነትን ያሳያል፤ ሙሉ JSON ባክአፕ ያወርዳል/ይጭናል',
-        descEn: 'View Appwrite sync status and import/export full JSON backups'
+        descAm: 'ከFirebase ጋር ግንኙነትን ያሳያል፤ ሙሉ JSON ባክአፕ ያወርዳል/ይጭናል',
+        descEn: 'View Firebase Firestore sync status and import/export full JSON backups'
       },
       {
         labelAm: 'ስም ወደ EN ቀይር',
@@ -337,7 +337,7 @@ export const PAGE_USER_GUIDES: Record<string, PageUserGuide> = {
     stepsEn: [
       'Click the eye icon to reveal or mask any PIN code safely.',
       'Edit the PIN value for Super Admin, Coordinators, Org Units, or any of the 10 Chapels.',
-      'Click "Save All PINs" to apply your changes immediately across login and Appwrite.',
+      'Click "Save All PINs" to apply your changes immediately across login and Firebase.',
       'Scroll to the Teachers section to update individual teacher PINs or reset them in bulk.'
     ],
     keyButtons: [

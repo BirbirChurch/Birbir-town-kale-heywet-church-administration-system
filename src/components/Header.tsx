@@ -522,7 +522,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={
                 onOpenSyncModal
                   ? t('የዳታቤዝ ሁኔታን ለማየትና ባክአፕ ለማውረድ ይጫኑ', 'Click to view database sync & download backup')
-                  : t('የAppwrite ዳታቤዝ ግንኙነት ሁኔታ', 'Appwrite database connection status')
+                  : t('የFirebase Firestore ዳታቤዝ ግንኙነት ሁኔታ', 'Firebase Firestore connection status')
               }
             >
               <Database className="w-3.5 h-3.5 shrink-0" />
@@ -531,6 +531,8 @@ export const Header: React.FC<HeaderProps> = ({
                   ? t('ዳታቤዝ ተገናኝቷል', 'DB Connected')
                   : syncStatus === 'saving'
                   ? t('በመመዝገብ ላይ...', 'Saving...')
+                  : syncStatus === 'error'
+                  ? t('የዳታቤዝ ፍቃድ ስህተት', 'DB Permission Error')
                   : t('ከመስመር ውጭ', 'Offline')}
               </span>
             </button>
@@ -540,7 +542,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenSyncModal}
                 className="bg-blue-800/85 hover:bg-blue-700 text-amber-300 border border-blue-700/60 text-xs px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 shadow cursor-pointer whitespace-nowrap shrink-0"
-                title={t('የJSON ማስገቢያ፣ ባክአፕ ማውረጃና የAppwrite ማስተካከያ', 'JSON Import, Backup Export & Appwrite Config')}
+                title={t('የJSON ማስገቢያ፣ ባክአፕ ማውረጃና የFirebase ሁኔታ', 'JSON Import, Backup Export & Firebase Status')}
               >
                 <span>{t('ዳታቤዝ & JSON', 'DB & JSON')}</span>
               </button>

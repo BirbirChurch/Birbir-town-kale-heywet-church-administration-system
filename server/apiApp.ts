@@ -623,65 +623,13 @@ async function answerTelegramCallbackQuery(
 }
 
 // ===========================================================================
-// LIVE APPWRITE-BACKED SECTOR + PIN TELEGRAM BOT ENGINE (@BirbirtownkhcurchBot)
+// LIVE FIREBASE FIRESTORE-BACKED SECTOR + PIN TELEGRAM BOT ENGINE (@BirbirtownkhcurchBot)
 // ===========================================================================
 
-const normalizeServerAppwriteEndpoint = (raw: unknown): string => {
-  let candidate = String(raw ?? '')
-    .trim()
-    .replace(/^["'`<\s]+|["'`>\s]+$/g, '');
-  const mdLinkMatch = /\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/i.exec(candidate);
-  if (mdLinkMatch?.[1]) {
-    candidate = mdLinkMatch[1].trim();
-  } else {
-    const bareUrlMatch = /(https?:\/\/[^\s"'<>\]\)]+)/i.exec(candidate);
-    if (bareUrlMatch?.[1]) {
-      candidate = bareUrlMatch[1].trim();
-    }
-  }
-  if (!/^https?:\/\//i.test(candidate)) {
-    return 'https://fra.cloud.appwrite.io/v1';
-  }
-  return candidate.replace(/\/+$/, '');
-};
-
-const isAppwriteServerIdInvalid = (id: string): boolean =>
-  !id ||
-  id.startsWith('YOUR_') ||
-  id.startsWith('REPLACE_') ||
-  id.includes('<') ||
-  id.includes('>') ||
-  !/^[a-zA-Z0-9._-]+$/.test(id);
-
-const cleanServerId = (raw: unknown, fallback: string): string => {
-  const cleaned = String(raw ?? '')
-    .trim()
-    .replace(/^["'`\s]+|["'`\s]+$/g, '');
-  return cleaned && !isAppwriteServerIdInvalid(cleaned) ? cleaned : fallback;
-};
-
-const APPWRITE_ENDPOINT = normalizeServerAppwriteEndpoint(
-  process.env.APPWRITE_ENDPOINT ||
-    process.env.VITE_APPWRITE_ENDPOINT ||
-    'https://fra.cloud.appwrite.io/v1'
-);
-const APPWRITE_PROJECT_ID = cleanServerId(
-  process.env.APPWRITE_PROJECT_ID || process.env.VITE_APPWRITE_PROJECT_ID,
-  '6b199be4001b6a856dca'
-);
-const APPWRITE_DATABASE_ID = cleanServerId(
-  process.env.APPWRITE_DATABASE_ID || process.env.VITE_APPWRITE_DATABASE_ID,
-  '6b19bcd2003577f4773d'
-);
-const APPWRITE_COLLECTION_ID = cleanServerId(
-  process.env.APPWRITE_COLLECTION_ID || process.env.VITE_APPWRITE_COLLECTION_ID,
-  '6b19bd2d0039b54a5d42'
-);
-const APPWRITE_BUCKET_ID = cleanServerId(
-  process.env.APPWRITE_BUCKET_ID || process.env.VITE_APPWRITE_BUCKET_ID,
-  '6b1a2d0900101d27b361'
-);
-const APPWRITE_API_KEY = (process.env.APPWRITE_API_KEY || '').trim();
+const FIREBASE_PROJECT_ID = 'birbir-church-administra-f5933';
+const FIREBASE_STORAGE_BUCKET = 'birbir-church-administra-f5933.firebasestorage.app';
+const FIREBASE_WEB_API_KEY = 'AIzaSyBPWS4YnKVBxxTHAsKm8VkH_GQxNgOVZts';
+const FIRESTORE_BASE_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
 interface BotSectorDef {
   id: string;
@@ -818,7 +766,7 @@ function safeSecretEquals(a: string, b: string): boolean {
   return timingSafeEqual(h1, h2);
 }
 
-interface AppwriteCachedDb {
+interface FirestoreCachedDb {
   data: Record<string, any>;
   allMembers: any[];
   totalMembers: number;
@@ -826,251 +774,102 @@ interface AppwriteCachedDb {
   fetchedAt: number;
 }
 
-let appwriteCache: AppwriteCachedDb | null = null;
+let firestoreCache: FirestoreCachedDb | null = null;
 
-let serverAnonFallbackCookies = '';
-let serverAnonSessionPromise: Promise<string> | null = null;
-
-async function ensureServerAppwriteSessionHeader(): Promise<string> {
-  if (APPWRITE_API_KEY) return '';
-  if (serverAnonFallbackCookies) return serverAnonFallbackCookies;
-  if (!serverAnonSessionPromise) {
-    serverAnonSessionPromise = (async () => {
-      try {
-        const res = await fetch(`${APPWRITE_ENDPOINT}/account/sessions/anonymous`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Appwrite-Project': APPWRITE_PROJECT_ID
-          }
-        });
-        const fc = res.headers.get('x-fallback-cookies') || '';
-        if (fc) {
-          serverAnonFallbackCookies = fc;
-        }
-      } catch {
-        // ignore session bootstrap error
-      } finally {
-        serverAnonSessionPromise = null;
-      }
-      return serverAnonFallbackCookies;
-    })();
-  }
-  return serverAnonSessionPromise;
+function readFirestoreStringField(docJson: Record<string, any> | null | undefined, field: string): string {
+  const val = docJson?.fields?.[field]?.stringValue;
+  return typeof val === 'string' ? val : '';
 }
 
-function buildAppwriteHeaders(fallbackCookies = ''): Record<string, string> {
-  const headers: Record<string, string> = {
-    'X-Appwrite-Project': APPWRITE_PROJECT_ID,
-    'Content-Type': 'application/json'
-  };
-  if (APPWRITE_API_KEY) {
-    headers['X-Appwrite-Key'] = APPWRITE_API_KEY;
-  } else if (fallbackCookies) {
-    headers['X-Fallback-Cookies'] = fallbackCookies;
-  }
-  return headers;
+function readFirestoreNumberField(docJson: Record<string, any> | null | undefined, field: string): number {
+  const raw = docJson?.fields?.[field];
+  if (!raw || typeof raw !== 'object') return 0;
+  if (typeof raw.integerValue === 'string') return Number(raw.integerValue) || 0;
+  if (typeof raw.doubleValue === 'number') return raw.doubleValue || 0;
+  return 0;
 }
 
-function parseAppwriteDocPayload(doc: Record<string, any> | null | undefined): Record<string, any> | null {
-  if (!doc || typeof doc !== 'object') return null;
-  const candidateFields: string[] = [];
-  if (typeof doc.payload === 'string' && doc.payload.trim().length > 0) {
-    candidateFields.push(doc.payload);
+async function fetchFirestoreDocumentRest(docPath: string): Promise<Record<string, any> | null> {
+  try {
+    const url = `${FIRESTORE_BASE_URL}/${docPath}?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as Record<string, any>;
+    return json && typeof json === 'object' ? json : null;
+  } catch {
+    return null;
   }
-  if (typeof doc.Birbir_Church1 === 'string' && doc.Birbir_Church1.trim().length > 0) {
-    candidateFields.push(doc.Birbir_Church1);
-  }
-  for (const [key, val] of Object.entries(doc)) {
-    if (!key.startsWith('$') && key !== 'payload' && key !== 'Birbir_Church1' && typeof val === 'string') {
-      const trimmed = val.trim();
-      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        candidateFields.push(trimmed);
-      }
-    }
-  }
-  for (const raw of candidateFields) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed as Record<string, any>;
-    } catch {
-      // try next candidate
-    }
-  }
-  return doc;
 }
 
-async function loadAppwriteAppData(forceRefresh = false): Promise<AppwriteCachedDb | null> {
+async function loadAppwriteAppData(forceRefresh = false): Promise<FirestoreCachedDb | null> {
   const now = Date.now();
-  if (!forceRefresh && appwriteCache && now - appwriteCache.fetchedAt < 20_000) {
-    return appwriteCache;
+  if (!forceRefresh && firestoreCache && now - firestoreCache.fetchedAt < 20_000) {
+    return firestoreCache;
   }
-
-  if (
-    isAppwriteServerIdInvalid(APPWRITE_DATABASE_ID) ||
-    isAppwriteServerIdInvalid(APPWRITE_COLLECTION_ID)
-  ) {
-    return appwriteCache;
-  }
-
-  const baseCollectionUrl = `${APPWRITE_ENDPOINT}/databases/${encodeURIComponent(
-    APPWRITE_DATABASE_ID
-  )}/collections/${encodeURIComponent(APPWRITE_COLLECTION_ID)}/documents`;
-  const anonCookie = await ensureServerAppwriteSessionHeader();
-  const headers = buildAppwriteHeaders(anonCookie);
 
   try {
-    let resp = await fetch(`${baseCollectionUrl}/kaleheywet_data`, { headers });
-    if (resp.status === 401 && !APPWRITE_API_KEY) {
-      serverAnonFallbackCookies = '';
-      const refreshedCookie = await ensureServerAppwriteSessionHeader();
-      resp = await fetch(`${baseCollectionUrl}/kaleheywet_data`, {
-        headers: buildAppwriteHeaders(refreshedCookie)
-      });
-    }
-    if (!resp.ok) {
-      return appwriteCache;
-    }
-    const rawDoc = (await resp.json()) as Record<string, any>;
-    let root = parseAppwriteDocPayload(rawDoc) || {};
+    const mainDoc = await fetchFirestoreDocumentRest('app_data/kaleheywet_data');
+    if (!mainDoc) return firestoreCache;
 
-    // 1. Reassemble Storage Bucket Snapshot if present (primary fast format)
-    if (root.__bucketSnapshot === true && typeof root.fileId === 'string' && root.fileId) {
-      const snapUrl = `${APPWRITE_ENDPOINT}/storage/buckets/${encodeURIComponent(
-        APPWRITE_BUCKET_ID
-      )}/files/${encodeURIComponent(root.fileId)}/download`;
-      const activeHeaders = buildAppwriteHeaders(serverAnonFallbackCookies);
-      const snapResp = await fetch(snapUrl, { headers: activeHeaders }).catch(() => null);
-      if (snapResp && snapResp.ok) {
-        const rawBuf = Buffer.from(await snapResp.arrayBuffer());
-        const jsonText =
-          root.compressed === 'gzip'
-            ? gunzipSync(rawBuf).toString('utf8')
-            : rawBuf.toString('utf8');
-        if (jsonText.trim().startsWith('{')) {
-          try {
-            const reassembled = JSON.parse(jsonText);
-            if (reassembled && typeof reassembled === 'object') {
-              root = reassembled as Record<string, any>;
-            }
-          } catch {
-            // keep fallback root
-          }
+    const mode = readFirestoreStringField(mainDoc, 'mode');
+    const chunkCount = readFirestoreNumberField(mainDoc, 'chunkCount');
+    let root: Record<string, any> | null = null;
+
+    if (mode === 'direct' || (!chunkCount && readFirestoreStringField(mainDoc, 'payload'))) {
+      const payloadStr = readFirestoreStringField(mainDoc, 'payload');
+      if (payloadStr) {
+        try {
+          root = JSON.parse(payloadStr) as Record<string, any>;
+        } catch {
+          root = null;
         }
       }
-    }
-
-    // 2. Reassemble gzip-base64 chunked payload if present
-    const gzipChunks = Number(root.__gzipChunkCount || root.chunkCount || 0);
-    if (root.__gzipChunkedPayload === true && gzipChunks > 0 && gzipChunks <= 500) {
-      const activeHeaders = buildAppwriteHeaders(serverAnonFallbackCookies);
-      const partDocs: any[] = [];
-      for (let i = 0; i < gzipChunks; i += 15) {
-        const batch = await Promise.all(
-          Array.from({ length: Math.min(15, gzipChunks - i) }, (_, offset) =>
-            fetch(`${baseCollectionUrl}/kaleheywet_data_g_${i + offset}`, { headers: activeHeaders })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
+    } else if ((mode === 'gzip_chunks' || mode === 'raw_chunks') && chunkCount > 0 && chunkCount <= 200) {
+      const partStrings: string[] = new Array(chunkCount).fill('');
+      for (let i = 0; i < chunkCount; i += 10) {
+        const len = Math.min(10, chunkCount - i);
+        const docs = await Promise.all(
+          Array.from({ length: len }, (_, offset) =>
+            fetchFirestoreDocumentRest(`app_data_chunks/kaleheywet_data_g_${i + offset}`)
           )
         );
-        partDocs.push(...batch);
+        docs.forEach((d, offset) => {
+          partStrings[i + offset] = readFirestoreStringField(d, 'data');
+        });
       }
-      const b64 = partDocs
-        .map((pDoc: any) => {
-          const parsedPart = parseAppwriteDocPayload(pDoc);
-          return typeof parsedPart?.data === 'string' ? parsedPart.data : '';
-        })
-        .join('');
-      if (b64) {
+      const joined = partStrings.join('');
+      if (joined) {
         try {
-          const jsonText = gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
-          const reassembled = JSON.parse(jsonText);
-          if (reassembled && typeof reassembled === 'object') {
-            root = reassembled as Record<string, any>;
-          }
+          const jsonText =
+            mode === 'gzip_chunks'
+              ? gunzipSync(Buffer.from(joined, 'base64')).toString('utf8')
+              : joined;
+          root = JSON.parse(jsonText) as Record<string, any>;
         } catch {
-          // keep fallback root
+          root = null;
         }
       }
     }
 
-    // 3. Reassemble UTF-8 byte-split envelope chunks if stored in __chunkedPayload format
-    const envelopeChunks = Number(root.__chunkCount || root.chunkCount || 0);
-    if (root.__chunkedPayload === true && envelopeChunks > 0 && envelopeChunks <= 500) {
-      const activeHeaders = buildAppwriteHeaders(serverAnonFallbackCookies);
-      const partDocs: any[] = [];
-      for (let i = 0; i < envelopeChunks; i += 15) {
-        const batch = await Promise.all(
-          Array.from({ length: Math.min(15, envelopeChunks - i) }, (_, offset) =>
-            fetch(`${baseCollectionUrl}/kaleheywet_data_p_${i + offset}`, { headers: activeHeaders })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
-          )
-        );
-        partDocs.push(...batch);
-      }
-      const joined = partDocs
-        .map((pDoc: any) => {
-          const parsedPart = parseAppwriteDocPayload(pDoc);
-          return typeof parsedPart?.data === 'string' ? parsedPart.data : '';
-        })
-        .join('');
-      if (joined.trim().startsWith('{')) {
-        try {
-          const reassembled = JSON.parse(joined);
-          if (reassembled && typeof reassembled === 'object') {
-            root = reassembled as Record<string, any>;
-          }
-        } catch {
-          // keep fallback root
-        }
-      }
-    }
+    if (!root || typeof root !== 'object') return firestoreCache;
 
-    let allMembers: any[] = Array.isArray(root.churchMembers) ? [...root.churchMembers] : [];
+    const allMembers: any[] = Array.isArray(root.churchMembers) ? [...root.churchMembers] : [];
     const membersByChapel: Record<string, number> = {};
     allMembers.forEach((m: any) => {
       const c = normalizeAmharicBotText(String(m?.chapel || ''));
       if (c) membersByChapel[c] = (membersByChapel[c] || 0) + 1;
     });
 
-    const chunkCount = Number(root._membersChunkCount || 0);
-    if (chunkCount > 0 && chunkCount <= 40) {
-      const activeHeaders = buildAppwriteHeaders(serverAnonFallbackCookies);
-      const chunkResults = await Promise.all(
-        Array.from({ length: chunkCount }, (_, idx) =>
-          fetch(`${baseCollectionUrl}/kaleheywet_data_m_${idx}`, { headers: activeHeaders })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null)
-        )
-      );
-      const chunkMembers: any[] = [];
-      chunkResults.forEach((cDoc: any) => {
-        const parsed = parseAppwriteDocPayload(cDoc);
-        if (parsed && Array.isArray(parsed.members)) {
-          chunkMembers.push(...parsed.members);
-        }
-      });
-      if (chunkMembers.length > 0) {
-        allMembers = chunkMembers;
-        for (const k of Object.keys(membersByChapel)) delete membersByChapel[k];
-        allMembers.forEach((m: any) => {
-          const c = normalizeAmharicBotText(String(m?.chapel || ''));
-          if (c) membersByChapel[c] = (membersByChapel[c] || 0) + 1;
-        });
-      }
-    }
-
-    appwriteCache = {
+    firestoreCache = {
       data: root,
       allMembers,
       totalMembers: allMembers.length,
       membersByChapel,
       fetchedAt: now
     };
-    return appwriteCache;
+    return firestoreCache;
   } catch {
-    return appwriteCache;
+    return firestoreCache;
   }
 }
 
@@ -1445,7 +1244,7 @@ function getBibleSchoolProgramLabelAm(prog: string): string {
 function formatServerTargetHtml(
   target: BotTarget,
   section: 'overview' | 'plans' | 'activities' | 'finance' | 'members' | 'submissions',
-  cached: AppwriteCachedDb
+  cached: FirestoreCachedDb
 ): string {
   const db = cached.data;
   const activeYear = escapeHtml(getActiveYearFromDb(db));
@@ -2678,123 +2477,6 @@ const SERVER_BOOT_ID =
 
 export function createApiApp(): express.Express {
   const app = express();
-  const rawAppwriteProxyParser = express.raw({ type: '*/*', limit: '25mb' });
-
-  // Same-origin Appwrite REST proxy (avoids browser 403 general_unknown_origin / CORS blocks on preview domains)
-  app.use(
-    '/api/appwrite/v1',
-    (req: Request, res: Response, next: NextFunction) => {
-      if (req.method === 'GET' || req.method === 'HEAD') {
-        return next();
-      }
-      if (req.readableEnded && req.body !== undefined) {
-        if (!Buffer.isBuffer(req.body)) {
-          req.body =
-            typeof req.body === 'string'
-              ? Buffer.from(req.body, 'utf8')
-              : Buffer.from(JSON.stringify(req.body), 'utf8');
-        }
-        return next();
-      }
-      return rawAppwriteProxyParser(req, res, next);
-    },
-    async (req: Request, res: Response) => {
-      const subPath = req.url || '/';
-      if (!subPath.startsWith('/') || subPath.includes('..')) {
-        res.status(400).json({ message: 'Invalid Appwrite proxy path' });
-        return;
-      }
-
-      const targetUrl = `${APPWRITE_ENDPOINT}${subPath}`;
-      const forwardHeaders: Record<string, string> = {};
-      const allowedHeaderNames = [
-        'accept',
-        'content-type',
-        'content-range',
-        'cookie',
-        'range',
-        'x-appwrite-project',
-        'x-appwrite-locale',
-        'x-appwrite-mode',
-        'x-appwrite-jwt',
-        'x-appwrite-response-format',
-        'x-appwrite-timeout',
-        'x-appwrite-id',
-        'x-appwrite-timestamp',
-        'x-appwrite-session',
-        'x-appwrite-platform',
-        'x-fallback-cookies',
-        'x-sdk-version',
-        'x-sdk-name',
-        'x-sdk-language',
-        'x-sdk-platform',
-        'x-sdk-profile'
-      ];
-
-      for (const name of allowedHeaderNames) {
-        const val = req.headers[name];
-        if (typeof val === 'string' && val.length > 0) {
-          forwardHeaders[name] = val;
-        }
-      }
-      if (!forwardHeaders['x-appwrite-project']) {
-        forwardHeaders['x-appwrite-project'] = APPWRITE_PROJECT_ID;
-      }
-
-      const controller = new AbortController();
-      const timeoutHandle = setTimeout(() => controller.abort(), 55_000);
-
-      try {
-        const hasBody =
-          req.method !== 'GET' &&
-          req.method !== 'HEAD' &&
-          Buffer.isBuffer(req.body) &&
-          req.body.length > 0;
-
-        const upstream = await fetch(targetUrl, {
-          method: req.method,
-          headers: forwardHeaders,
-          body: hasBody ? new Uint8Array(req.body) : undefined,
-          signal: controller.signal
-        });
-
-        const passResponseHeaders = [
-          'content-type',
-          'content-disposition',
-          'cache-control',
-          'x-fallback-cookies',
-          'x-appwrite-session',
-          'etag',
-          'accept-ranges',
-          'content-range'
-        ];
-        for (const hName of passResponseHeaders) {
-          const val = upstream.headers.get(hName);
-          if (val) res.setHeader(hName, val);
-        }
-        const setCookieHeader =
-          typeof (upstream.headers as any).getSetCookie === 'function'
-            ? ((upstream.headers as any).getSetCookie() as string[])
-            : [];
-        if (setCookieHeader.length > 0) {
-          res.setHeader('set-cookie', setCookieHeader);
-        }
-
-        if (upstream.status === 204 || upstream.status === 304) {
-          res.status(upstream.status).end();
-          return;
-        }
-
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        res.status(upstream.status).send(buf);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Appwrite proxy connection failed';
-        res.status(502).json({ message: msg, code: 502, type: 'proxy_network_error' });
-      } finally {
-        clearTimeout(timeoutHandle);
-      }
-    }
-  );
 
   const jsonBodyParser = express.json({ limit: '128kb' });
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -2807,6 +2489,16 @@ export function createApiApp(): express.Express {
   app.get('/api/runtime-version', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.json({ bootId: SERVER_BOOT_ID });
+  });
+
+  app.get('/api/firebase/config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.json({
+      configured: true,
+      backend: 'firebase',
+      projectId: FIREBASE_PROJECT_ID,
+      storageBucket: FIREBASE_STORAGE_BUCKET
+    });
   });
 
   app.get('/api/alerts/status', (_req: Request, res: Response) => {

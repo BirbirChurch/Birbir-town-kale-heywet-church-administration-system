@@ -1,22 +1,13 @@
-import { AppwriteException, Permission, Role } from 'appwrite';
-import {
-  storage,
-  APPWRITE_ENDPOINT,
-  APPWRITE_PROJECT_ID,
-  APPWRITE_BUCKET_ID,
-  isAppwriteBucketConfigured,
-  ensureAppwriteSession
-} from './appwrite';
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { firebaseStorage, FIREBASE_STORAGE_BUCKET } from './firebase';
 
 const IDB_NAME = 'birbir_khc_attachments_db';
 const IDB_STORE = 'files';
 const IDB_VERSION = 1;
 
-// Fast in-memory cache for active session
 const memoryAttachmentCache = new Map<string, string>();
 
-// Deterministically convert any arbitrary storageKey into a valid Appwrite fileId (<= 36 chars, [a-zA-Z0-9._-])
-const toAppwriteFileId = (storageKey: string): string => {
+const toStorageFilePath = (storageKey: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < storageKey.length; i++) {
@@ -31,11 +22,11 @@ const toAppwriteFileId = (storageKey: string): string => {
   const safeTail = storageKey
     .replace(/[^a-zA-Z0-9._-]/g, '_')
     .replace(/^[^a-zA-Z0-9]+/, '')
-    .slice(0, 14);
-  return `att_${hex1}${hex2}${safeTail ? `_${safeTail}` : ''}`.slice(0, 36);
+    .slice(0, 24);
+  return `attachments/att_${hex1}${hex2}${safeTail ? `_${safeTail}` : ''}`;
 };
 
-const dataUrlToFile = (dataUrl: string, fileName: string): File | null => {
+const dataUrlToBlob = (dataUrl: string): Blob | null => {
   try {
     const match = /^data:([^;,]+)?(?:;base64)?,(.*)$/i.exec(dataUrl);
     if (!match) return null;
@@ -51,12 +42,11 @@ const dataUrlToFile = (dataUrl: string, fileName: string): File | null => {
         bytes[i] = bin.charCodeAt(i);
       }
     } else {
-      const decoded = decodeURIComponent(rawData);
-      bytes = new TextEncoder().encode(decoded);
+      bytes = new TextEncoder().encode(decodeURIComponent(rawData));
     }
-    const cleanName = (fileName || 'attachment').replace(/[^\w.\-\u1200-\u137F]+/g, '_');
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    return new File([buffer], cleanName, { type: mimeType });
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Blob([copy.buffer], { type: mimeType });
   } catch {
     return null;
   }
@@ -158,61 +148,22 @@ export const saveAttachmentFile = async (
 ): Promise<void> => {
   if (!storageKey || !dataUrl) return;
 
-  // 1. Store immediately in memory + IndexedDB (zero truncation, instant offline access)
   memoryAttachmentCache.set(storageKey, dataUrl);
   await writeToIdb(storageKey, dataUrl);
 
-  // 2. Upload to Appwrite Storage Bucket when configured (with public/session read permissions)
-  if (!isAppwriteBucketConfigured()) return;
-  const file = dataUrlToFile(dataUrl, fileName);
-  if (!file) return;
-
-  const fileId = toAppwriteFileId(storageKey);
-  const perms = [
-    Permission.read(Role.any()),
-    Permission.delete(Role.any()),
-    Permission.read(Role.users()),
-    Permission.delete(Role.users())
-  ];
-
-  const uploadOnce = async () => {
-    try {
-      await storage.createFile(APPWRITE_BUCKET_ID, fileId, file, perms);
-    } catch (err) {
-      if (err instanceof AppwriteException && err.code === 409) {
-        await storage.deleteFile(APPWRITE_BUCKET_ID, fileId).catch(() => {});
-        try {
-          await storage.createFile(APPWRITE_BUCKET_ID, fileId, file, perms);
-        } catch {
-          await storage.createFile(APPWRITE_BUCKET_ID, fileId, file);
-        }
-      } else if (err instanceof AppwriteException && err.code === 400) {
-        const msg = String(err.message || '').toLowerCase();
-        if (msg.includes('permission') || msg.includes('role')) {
-          await storage.createFile(APPWRITE_BUCKET_ID, fileId, file);
-        } else {
-          throw err;
-        }
-      } else {
-        throw err;
-      }
-    }
-  };
+  if (!FIREBASE_STORAGE_BUCKET) return;
+  const blob = dataUrlToBlob(dataUrl);
+  if (!blob) return;
 
   try {
-    await ensureAppwriteSession();
-    try {
-      await uploadOnce();
-    } catch (err) {
-      if (err instanceof AppwriteException && err.code === 401) {
-        await ensureAppwriteSession(true);
-        await uploadOnce();
-      } else {
-        throw err;
-      }
-    }
+    const fileRef = ref(firebaseStorage, toStorageFilePath(storageKey));
+    const cleanName = (fileName || 'attachment').replace(/[^\w.\-\u1200-\u137F]+/g, '_');
+    await uploadBytes(fileRef, blob, {
+      contentType: blob.type || 'application/octet-stream',
+      customMetadata: { originalName: cleanName }
+    });
   } catch (err) {
-    console.warn('Appwrite Storage upload fallback notice:', err);
+    console.warn('Firebase Storage upload fallback notice:', err);
   }
 };
 
@@ -227,61 +178,30 @@ export const loadAttachmentDataUrl = async (
 
   if (!storageKey) return null;
 
-  // 1. Memory cache
   const memHit = memoryAttachmentCache.get(storageKey);
   if (memHit) return memHit;
 
-  // 2. IndexedDB
   const idbHit = await readFromIdb(storageKey);
   if (idbHit) {
     memoryAttachmentCache.set(storageKey, idbHit);
     return idbHit;
   }
 
-  // 3. Appwrite Storage download (with X-Fallback-Cookies & same-origin proxy fallback)
-  if (!isAppwriteBucketConfigured()) return null;
-  const fileId = toAppwriteFileId(storageKey);
+  if (!FIREBASE_STORAGE_BUCKET) return null;
   try {
-    await ensureAppwriteSession();
-    const headers: Record<string, string> = {
-      'X-Appwrite-Project': APPWRITE_PROJECT_ID
-    };
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const cookieFallback = window.localStorage.getItem('cookieFallback');
-      if (cookieFallback) {
-        headers['X-Fallback-Cookies'] = cookieFallback;
-      }
-    }
-
-    const candidateUrls = [String(storage.getFileDownload(APPWRITE_BUCKET_ID, fileId))];
-    if (typeof window !== 'undefined') {
-      const proxyUrl = `${window.location.origin}/api/appwrite/v1/storage/buckets/${encodeURIComponent(
-        APPWRITE_BUCKET_ID
-      )}/files/${encodeURIComponent(fileId)}/download`;
-      if (!candidateUrls.includes(proxyUrl)) candidateUrls.push(proxyUrl);
-      const directUrl = `${APPWRITE_ENDPOINT}/storage/buckets/${encodeURIComponent(
-        APPWRITE_BUCKET_ID
-      )}/files/${encodeURIComponent(fileId)}/download`;
-      if (!candidateUrls.includes(directUrl)) candidateUrls.push(directUrl);
-    }
-
-    for (const url of candidateUrls) {
-      try {
-        const resp = await fetch(url, { headers, credentials: 'include' });
-        if (!resp.ok) continue;
-        const blob = await resp.blob();
-        const fullDataUrl = await blobToDataUrl(blob);
-        if (fullDataUrl) {
-          memoryAttachmentCache.set(storageKey, fullDataUrl);
-          await writeToIdb(storageKey, fullDataUrl);
-          return fullDataUrl;
-        }
-      } catch {
-        // try next URL
-      }
+    const fileRef = ref(firebaseStorage, toStorageFilePath(storageKey));
+    const downloadUrl = await getDownloadURL(fileRef);
+    const resp = await fetch(downloadUrl);
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    const fullDataUrl = await blobToDataUrl(blob);
+    if (fullDataUrl) {
+      memoryAttachmentCache.set(storageKey, fullDataUrl);
+      await writeToIdb(storageKey, fullDataUrl);
+      return fullDataUrl;
     }
   } catch (err) {
-    console.warn('Appwrite attachment fetch notice:', err);
+    console.warn('Firebase Storage fetch notice:', err);
   }
 
   return null;
@@ -292,11 +212,10 @@ export const deleteAttachmentFile = async (storageKey?: string): Promise<void> =
   memoryAttachmentCache.delete(storageKey);
   await removeFromIdb(storageKey);
 
-  if (!isAppwriteBucketConfigured()) return;
-  const fileId = toAppwriteFileId(storageKey);
+  if (!FIREBASE_STORAGE_BUCKET) return;
   try {
-    await ensureAppwriteSession();
-    await storage.deleteFile(APPWRITE_BUCKET_ID, fileId);
+    const fileRef = ref(firebaseStorage, toStorageFilePath(storageKey));
+    await deleteObject(fileRef);
   } catch {
     // ignore missing file or permission cleanup errors
   }

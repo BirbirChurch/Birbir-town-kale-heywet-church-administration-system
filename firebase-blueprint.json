@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "AppDataManifest": {
+      "title": "App Data Manifest",
+      "description": "Primary church management state document or chunk manifest for compressed datasets exceeding Firestore's 1 MiB document size limit.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["direct", "gzip_chunks", "raw_chunks"],
+          "description": "Storage encoding mode for the application state payload."
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 750000,
+          "description": "Direct JSON serialized application state when total UTF-8 size is below 700 KB."
+        },
+        "compressed": {
+          "type": "string",
+          "enum": ["gzip", "none"],
+          "description": "Compression algorithm used for chunked payloads."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Total number of documents stored in app_data_chunks."
+        },
+        "totalBytes": {
+          "type": "number",
+          "description": "Original UTF-8 serialized payload byte length."
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Browser tab session identifier that performed the latest write."
+        },
+        "syncTs": {
+          "type": "number",
+          "description": "Client write timestamp in epoch milliseconds."
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO-8601 timestamp of the latest sync."
+        }
+      },
+      "required": ["mode", "clientId", "syncTs", "updatedAt"]
+    },
+    "AppDataChunk": {
+      "title": "App Data Chunk",
+      "description": "Base64-encoded gzip slice of the full church management dataset.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Zero-based sequential slice index."
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 600000,
+          "description": "Slice payload content."
+        },
+        "compressed": {
+          "type": "string",
+          "enum": ["gzip", "none"],
+          "description": "Compression format of the parent payload."
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Browser tab session identifier."
+        },
+        "syncTs": {
+          "type": "number",
+          "description": "Write timestamp matching the manifest document."
+        }
+      },
+      "required": ["index", "data", "clientId", "syncTs"]
+    },
+    "ConnectionCheck": {
+      "title": "Connection Check",
+      "description": "Startup connectivity sentinel document.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/app_data/{docId}": {
+      "schema": { "$ref": "#/entities/AppDataManifest" },
+      "description": "Main application state document (kaleheywet_data)."
+    },
+    "/app_data_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/AppDataChunk" },
+      "description": "Compressed payload chunks (kaleheywet_data_g_*) when the dataset exceeds 700 KB."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionCheck" },
+      "description": "Lightweight connection validation document."
+    }
+  }
+}

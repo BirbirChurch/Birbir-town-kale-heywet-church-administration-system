@@ -67,7 +67,7 @@ export default defineConfig(() => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /^https:\/\/fra\.cloud\.appwrite\.io\/.*/i,
+              urlPattern: /^https:\/\/(?:firestore|firebasestorage|identitytoolkit|securetoken)\.googleapis\.com\/.*/i,
               handler: 'NetworkOnly',
             },
             {
@@ -113,7 +113,10 @@ export default defineConfig(() => {
         'react-dom',
         'react-dom/client',
         'lucide-react',
-        'appwrite',
+        'firebase/app',
+        'firebase/firestore',
+        'firebase/auth',
+        'firebase/storage',
         'motion/react',
         'recharts',
         'html-to-image',
@@ -130,8 +133,8 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/appwrite')) {
-              return 'vendor-appwrite';
+            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+              return 'vendor-firebase';
             }
             if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
               return 'vendor-react';

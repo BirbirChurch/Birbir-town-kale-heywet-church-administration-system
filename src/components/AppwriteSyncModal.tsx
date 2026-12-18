@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Database,
   ShieldCheck,
@@ -10,8 +10,7 @@ import {
   Save,
   Server,
   FileJson,
-  Settings2,
-  RotateCcw
+  RefreshCw
 } from 'lucide-react';
 import { AppData } from '../types';
 import {
@@ -20,9 +19,7 @@ import {
   exportBackupJSON,
   importBackupJSON,
   syncAppDataToAppwrite,
-  saveAppwriteRuntimeConfig,
-  resetAppwriteRuntimeConfig,
-  hasCustomAppwriteRuntimeConfig,
+  reconnectAppwriteSync,
   countStudentsInData
 } from '../services/appwrite';
 
@@ -34,11 +31,6 @@ interface AppwriteSyncModalProps {
   syncStatus: 'connected' | 'saving' | 'offline' | 'error';
 }
 
-const isEditablePlaceholder = (val: string): boolean => {
-  const trimmed = val.trim();
-  return !trimmed || trimmed.startsWith('YOUR_') || trimmed.startsWith('REPLACE_') || trimmed.includes('<');
-};
-
 export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
   isOpen,
   onClose,
@@ -47,39 +39,14 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
   syncStatus
 }) => {
   const activeProfile = getActiveProjectProfile();
-  const [showIdEditor, setShowIdEditor] = useState<boolean>(!activeProfile.configured);
-  const [endpointInput, setEndpointInput] = useState<string>(activeProfile.endpoint);
-  const [projectIdInput, setProjectIdInput] = useState<string>(activeProfile.id);
-  const [databaseIdInput, setDatabaseIdInput] = useState<string>(
-    isEditablePlaceholder(activeProfile.databaseId) ? '' : activeProfile.databaseId
-  );
-  const [collectionIdInput, setCollectionIdInput] = useState<string>(
-    isEditablePlaceholder(activeProfile.collectionId) ? '' : activeProfile.collectionId
-  );
-  const [bucketIdInput, setBucketIdInput] = useState<string>(
-    isEditablePlaceholder(activeProfile.bucketId) ? '' : activeProfile.bucketId
-  );
-  const [isConnecting, setIsConnecting] = useState<boolean>(false);
-
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [jsonText, setJsonText] = useState<string>('');
   const [showPasteBox, setShowPasteBox] = useState<boolean>(false);
   const [copiedSetupNote, setCopiedSetupNote] = useState(false);
+  const [copiedRulesNote, setCopiedRulesNote] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusIsError, setStatusIsError] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const latest = getActiveProjectProfile();
-    setEndpointInput(latest.endpoint);
-    setProjectIdInput(latest.id);
-    setDatabaseIdInput(isEditablePlaceholder(latest.databaseId) ? '' : latest.databaseId);
-    setCollectionIdInput(isEditablePlaceholder(latest.collectionId) ? '' : latest.collectionId);
-    setBucketIdInput(isEditablePlaceholder(latest.bucketId) ? '' : latest.bucketId);
-    if (!latest.configured) {
-      setShowIdEditor(true);
-    }
-  }, [isOpen]);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   if (!isOpen) return null;
 
@@ -88,77 +55,6 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
   const totalSubjects = appData.subjects?.length || 0;
   const totalMembers = appData.churchMembers?.length || 0;
   const totalChildren = appData.churchChildren?.length || 0;
-
-  const handleSaveAndConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const fallbackDb = !isEditablePlaceholder(activeProfile.databaseId) ? activeProfile.databaseId : '';
-    const cleanDb = (databaseIdInput.trim() || fallbackDb).trim();
-    const cleanCol = collectionIdInput.trim();
-    const cleanBucket = bucketIdInput.trim();
-    const cleanProject = projectIdInput.trim();
-    const cleanEndpoint = endpointInput.trim();
-
-    if (!cleanDb || isEditablePlaceholder(cleanDb)) {
-      setStatusIsError(true);
-      setStatusMessage('እባክዎ ትክክለኛውን Appwrite Database ID ያስገቡ!');
-      return;
-    }
-    if (!cleanCol || isEditablePlaceholder(cleanCol)) {
-      setStatusIsError(true);
-      setStatusMessage('እባክዎ ትክክለኛውን Appwrite Collection / Table ID ያስገቡ!');
-      return;
-    }
-    if (!/^[a-zA-Z0-9._-]+$/.test(cleanDb) || !/^[a-zA-Z0-9._-]+$/.test(cleanCol)) {
-      setStatusIsError(true);
-      setStatusMessage('Database ID እና Collection ID የእንግሊዝኛ ፊደላትን፣ ቁጥሮችን፣ ".", "_" ወይም "-" ብቻ መያዝ አለባቸው።');
-      return;
-    }
-    if (cleanCol === cleanDb || (cleanBucket && cleanCol === cleanBucket) || cleanCol === '6b1a2d0900101d27b361') {
-      setStatusIsError(true);
-      setStatusMessage('በCollection / Table ID ሳጥን ውስጥ የStorage Bucket ID ወይም የDatabase ID አያስገቡ (ትክክለኛው Collection ID: 6b19bd2d0039b54a5d42)።');
-      return;
-    }
-
-    setIsConnecting(true);
-    setStatusIsError(false);
-    setStatusMessage('ከAppwrite ዳታቤዝ ጋር በመገናኘት ላይ...');
-
-    saveAppwriteRuntimeConfig({
-      endpoint: cleanEndpoint || undefined,
-      projectId: cleanProject || undefined,
-      databaseId: cleanDb,
-      collectionId: cleanCol,
-      bucketId: cleanBucket || undefined
-    });
-
-    const ok = await syncAppDataToAppwrite(appData);
-    setIsConnecting(false);
-
-    if (ok) {
-      setStatusIsError(false);
-      setStatusMessage(
-        `✓ በተሳካ ሁኔታ ተገናኝቷል! Database (${cleanDb}) እና Collection (${cleanCol}) አሁን በቀጥታ እየሰሩ ነው።`
-      );
-      setShowIdEditor(false);
-    } else {
-      setStatusIsError(true);
-      setStatusMessage(
-        currentDiagnostic.errorMessage ||
-          'IDs ተቀምጠዋል ነገር ግን ወደ Appwrite መላክ አልተሳካም። በAppwrite Console ውስጥ Table/Collection፣ Attributes እና Permissions መዘጋጀታቸውን ያረጋግጡ።'
-      );
-    }
-  };
-
-  const handleResetIds = () => {
-    const resetProfile = resetAppwriteRuntimeConfig();
-    setEndpointInput(resetProfile.endpoint);
-    setProjectIdInput(resetProfile.id);
-    setDatabaseIdInput(isEditablePlaceholder(resetProfile.databaseId) ? '' : resetProfile.databaseId);
-    setCollectionIdInput(isEditablePlaceholder(resetProfile.collectionId) ? '' : resetProfile.collectionId);
-    setBucketIdInput(isEditablePlaceholder(resetProfile.bucketId) ? '' : resetProfile.bucketId);
-    setStatusIsError(false);
-    setStatusMessage('የAppwrite IDs ወደ ነባሪው ቅንብር ተመልሰዋል።');
-  };
 
   const applyJsonPayload = (rawJson: string) => {
     const restored = importBackupJSON(rawJson, appData, importMode);
@@ -171,7 +67,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
       const cCount = restored.churchChildren?.length || 0;
       setStatusIsError(false);
       setStatusMessage(
-        `✓ JSON መረጃው በተሳካ ሁኔታ ገብቷል! (ተማሪዎች፦ ${stCount}፣ የቤተክርስቲያን አባላት፦ ${mCount}፣ የ0-14 ልጆች፦ ${cCount}፣ ትምህርቶች፦ ${subjCount}፣ መምህራን፦ ${tCount})`
+        `✓ JSON መረጃው በተሳካ ሁኔታ ወደ Firebase ገብቷል! (ተማሪዎች፦ ${stCount}፣ የቤተክርስቲያን አባላት፦ ${mCount}፣ የ0-14 ልጆች፦ ${cCount}፣ ትምህርቶች፦ ${subjCount}፣ መምህራን፦ ${tCount})`
       );
       setJsonText('');
       setShowPasteBox(false);
@@ -211,40 +107,93 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
     applyJsonPayload(jsonText);
   };
 
-  const appwriteSchemaGuide = [
-    `Endpoint: ${activeProfile.endpoint}`,
-    `Project ID: ${activeProfile.id}`,
-    `Database ID: ${activeProfile.databaseId}`,
-    `Collection / Table ID: ${activeProfile.collectionId}`,
-    `  - Attribute: payload (String, size: 1000000, required)`,
-    `  - Attribute: clientId (String, size: 128, optional)`,
-    `  - Attribute: updatedAt (String, size: 64, optional)`,
-    `Bucket ID: ${activeProfile.bucketId}`,
-    `Permissions: Role Any or Users -> Create, Read, Update, Delete`
+  const firebaseSetupGuide = [
+    `Firebase Project ID: ${activeProfile.id}`,
+    `Auth Domain: ${activeProfile.endpoint}`,
+    `Storage Bucket: ${activeProfile.bucketId}`,
+    `Firestore Collections:`,
+    `  - app_data/kaleheywet_data (main manifest / direct JSON)`,
+    `  - app_data_chunks/kaleheywet_data_g_* (compressed chunks)`,
+    `  - test/connection (startup connectivity check)`,
+    `Console: https://console.firebase.google.com/project/${activeProfile.id}/firestore`
   ].join('\n');
 
-  const copyAppwriteSetup = () => {
+  const copyFirebaseSetup = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(appwriteSchemaGuide).catch(() => {});
+      navigator.clipboard.writeText(firebaseSetupGuide).catch(() => {});
     }
     setCopiedSetupNote(true);
     setTimeout(() => setCopiedSetupNote(false), 2500);
   };
 
+  const consoleRulesUrl = `https://console.firebase.google.com/project/${activeProfile.id}/firestore/databases/-default-/rules`;
+
+  const recommendedFirestoreRules = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /app_data/kaleheywet_data {
+      allow read: if true;
+      allow write: if request.resource.data.mode in ['direct', 'gzip_chunks', 'raw_chunks']
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() <= 128
+        && request.resource.data.syncTs is number
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 64
+        && (!('payload' in request.resource.data)
+            || (request.resource.data.payload is string && request.resource.data.payload.size() <= 750000));
+    }
+
+    match /app_data_chunks/{chunkId} {
+      allow read: if chunkId.matches('^kaleheywet_data_g_[0-9]+$');
+      allow write: if chunkId.matches('^kaleheywet_data_g_[0-9]+$')
+        && request.resource.data.index is number
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 600000
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() <= 128
+        && request.resource.data.syncTs is number;
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}`;
+
+  const copyFirestoreRules = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(recommendedFirestoreRules).catch(() => {});
+    }
+    setCopiedRulesNote(true);
+    setTimeout(() => setCopiedRulesNote(false), 2500);
+  };
+
   const handleForceSync = async () => {
+    setIsSyncing(true);
     setStatusIsError(false);
-    setStatusMessage(`ዳታውን ወደ Appwrite (${activeProfile.id}) በመላክ ላይ...`);
-    const ok = await syncAppDataToAppwrite(appData);
+    setStatusMessage(`ዳታውን ወደ Firebase Firestore (${activeProfile.id}) በመላክ ላይ...`);
+    const ok = await syncAppDataToAppwrite(appData, true);
+    setIsSyncing(false);
     if (ok) {
       setStatusIsError(false);
-      setStatusMessage(`✓ ሁሉም መረጃ ወደ Appwrite (${activeProfile.id}) በሚገባ ተልኳል!`);
+      setStatusMessage(`✓ ሁሉም መረጃ ወደ Firebase Firestore (${activeProfile.id}) በሚገባ ተልኳል!`);
     } else {
       setStatusIsError(true);
       setStatusMessage(
         currentDiagnostic.errorMessage ||
-          'ወደ Appwrite መላክ አልተሳካም። እባክዎ በAppwrite Console ውስጥ Database/Collection፣ Attributes እና Permissions መዘጋጀታቸውን ያረጋግጡ።'
+          `ወደ Firebase መላክ አልተሳካም። በFirebase Console (${activeProfile.id}) ውስጥ Firestore Database እና Rules መዘጋጀታቸውን ያረጋግጡ።`
       );
     }
+  };
+
+  const handleReconnect = () => {
+    reconnectAppwriteSync();
+    setStatusIsError(false);
+    setStatusMessage('የFirebase የቀጥታ ግንኙነት (Realtime) እንደገና እየተሞከረ ነው...');
   };
 
   return (
@@ -264,7 +213,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-900">
-                የAppwrite ዳታቤዝ & JSON መቀበያ
+                የFirebase Firestore ዳታቤዝ & JSON መቀበያ
               </h3>
               <p className="text-xs text-slate-500">
                 Project: <code className="font-mono font-bold text-blue-800">{activeProfile.id}</code>
@@ -285,7 +234,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
           {/* Active Project Status Banner */}
           <div
             className={`p-4 border rounded-2xl ${
-              activeProfile.configured && syncStatus === 'connected'
+              syncStatus === 'connected'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
                 : 'bg-amber-50 border-amber-200 text-amber-950'
             }`}
@@ -293,31 +242,35 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 font-bold text-sm">
                 <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
-                <span>Appwrite Project፦ {activeProfile.id}</span>
+                <span>Firebase Project፦ {activeProfile.id}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span
                   className={`text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
                     syncStatus === 'connected'
                       ? 'bg-emerald-700'
-                      : activeProfile.configured
-                      ? 'bg-amber-600'
-                      : 'bg-slate-600'
+                      : syncStatus === 'saving'
+                      ? 'bg-blue-600'
+                      : syncStatus === 'error'
+                      ? 'bg-rose-700'
+                      : 'bg-amber-600'
                   }`}
                 >
                   {syncStatus === 'connected'
-                    ? 'Appwrite ተገናኝቷል'
-                    : activeProfile.configured
-                    ? 'ከመስመር ውጭ (Local)'
-                    : 'Collection ID ገና አልተሞላም'}
+                    ? 'Firebase ተገናኝቷል'
+                    : syncStatus === 'saving'
+                    ? 'በመመዝገብ ላይ...'
+                    : syncStatus === 'error'
+                    ? 'ፍቃድ ተከልክሏል / ስህተት'
+                    : 'ከመስመር ውጭ (Local)'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setShowIdEditor((prev) => !prev)}
+                  onClick={handleReconnect}
                   className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <Settings2 className="w-3 h-3" />
-                  <span>{showIdEditor ? 'ሳጥኑን ደብቅ' : 'IDs አስተካክል / ሙላ'}</span>
+                  <RefreshCw className="w-3 h-3" />
+                  <span>እንደገና አገናኝ</span>
                 </button>
               </div>
             </div>
@@ -353,127 +306,16 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
             </div>
           )}
 
-          {/* Section 0: Direct Appwrite IDs Input Form */}
-          {showIdEditor && (
-            <form
-              onSubmit={handleSaveAndConnect}
-              className="p-4 rounded-2xl bg-sky-50/80 border-2 border-sky-300 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h4 className="font-bold text-sky-950 text-xs flex items-center gap-1.5">
-                  <Settings2 className="w-4 h-4 text-sky-700" />
-                  የAppwrite መለያ IDs መሙያ እና ማስተካከያ (Connection IDs)
-                </h4>
-                {hasCustomAppwriteRuntimeConfig() && (
-                  <button
-                    type="button"
-                    onClick={handleResetIds}
-                    className="text-[11px] font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>ወደ ነባሪ መልስ</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Database ID <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={databaseIdInput}
-                    onChange={(e) => setDatabaseIdInput(e.target.value)}
-                    placeholder="ለምሳሌ: 6b19bcd2003577f4773d"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Collection / Table ID <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={collectionIdInput}
-                    onChange={(e) => setCollectionIdInput(e.target.value)}
-                    placeholder="ለምሳሌ: 6b19bd2d0039b54a5d42"
-                    className={`w-full px-3 py-2 rounded-xl border bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-                      !collectionIdInput.trim()
-                        ? 'border-amber-500 ring-2 ring-amber-200'
-                        : 'border-slate-300'
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Storage Bucket ID
-                  </label>
-                  <input
-                    type="text"
-                    value={bucketIdInput}
-                    onChange={(e) => setBucketIdInput(e.target.value)}
-                    placeholder="ለምሳሌ: 6b1a2d0900101d27b361"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Project ID
-                  </label>
-                  <input
-                    type="text"
-                    value={projectIdInput}
-                    onChange={(e) => setProjectIdInput(e.target.value)}
-                    placeholder="6b199be4001b6a856dca"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Appwrite Endpoint URL
-                  </label>
-                  <input
-                    type="text"
-                    value={endpointInput}
-                    onChange={(e) => setEndpointInput(e.target.value)}
-                    placeholder="https://fra.cloud.appwrite.io/v1"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-slate-600">
-                  ሁሉም የAppwrite መለያ IDs (Database፣ Collection እና Bucket) ተሞልተዋል፤ አስፈላጊ ከሆነ እዚህ ማስተካከል ይችላሉ።
-                </span>
-                <button
-                  type="submit"
-                  disabled={isConnecting}
-                  className="bg-sky-700 hover:bg-sky-600 disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{isConnecting ? 'በመገናኘት ላይ...' : '✓ አስቀምጥና ከAppwrite ጋር አገናኝ'}</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Section 1: JSON Import (Primary) */}
+          {/* Section 1: JSON Import */}
           <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
             <h4 className="font-bold text-indigo-950 text-xs flex items-center gap-1.5">
               <FileJson className="w-4 h-4 text-indigo-700" />
-              1. JSON ፋይል ወይም መረጃ መቀበያ (Import JSON to Appwrite)
+              1. JSON ፋይል ወይም መረጃ መቀበያ (Import JSON to Firebase)
             </h4>
             <p className="text-slate-600 text-[11px] leading-relaxed">
-              ከቀድሞ Export የተደረገ <code>.json</code> ፋይል፣ የስርዓቱን ባክአፕ JSON ወይም ማንኛውንም የተማሪዎችና የቤተክርስቲያን መረጃ JSON በቀጥታ ወደ Appwrite ያስገቡ፦
+              ከቀድሞ Export የተደረገ <code>.json</code> ፋይል፣ የስርዓቱን ባክአፕ JSON ወይም ማንኛውንም የተማሪዎችና የቤተክርስቲያን መረጃ JSON በቀጥታ ወደ Firebase Firestore ያስገቡ፦
             </p>
 
-            {/* Merge vs Replace Mode */}
             <div className="p-3 bg-white rounded-xl border border-indigo-200/80 flex flex-col sm:flex-row sm:items-center gap-3">
               <span className="font-bold text-[11px] text-slate-800 shrink-0">የማስገቢያ አማራጭ፦</span>
               <div className="flex flex-wrap gap-3">
@@ -536,7 +378,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
                   onClick={handleApplyPastedJson}
                   className="bg-indigo-700 hover:bg-indigo-600 text-white font-bold px-4 py-2 rounded-xl transition shadow cursor-pointer"
                 >
-                  ✓ የተለጠፈውን JSON አስገባ & ወደ Appwrite ላክ
+                  ✓ የተለጠፈውን JSON አስገባ & ወደ Firebase ላክ
                 </button>
               </div>
             )}
@@ -546,7 +388,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
             <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
               <Server className="w-4 h-4 text-blue-600" />
-              2. የJSON ባክአፕ ማውረጃ እና ወደ Appwrite ማስቀመጫ
+              2. የJSON ባክአፕ ማውረጃ እና ወደ Firebase ማስቀመጫ
             </h4>
 
             <div className="flex flex-wrap gap-2 pt-1">
@@ -561,31 +403,32 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
 
               <button
                 type="button"
+                disabled={isSyncing}
                 onClick={handleForceSync}
-                className="bg-blue-800 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer"
+                className="bg-blue-800 hover:bg-blue-700 disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
-                ወደ Appwrite አስቀምጥ (Sync)
+                {isSyncing ? 'በመላክ ላይ...' : 'ወደ Firebase አስቀምጥ (Sync)'}
               </button>
             </div>
           </div>
 
-          {/* Section 3: Appwrite Console Setup & Permissions */}
+          {/* Section 3: Firebase Console Info */}
           <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
             <h4 className="font-bold text-amber-900 text-xs flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
-              3. የAppwrite Console መዋቅር እና ፍቃድ (Schema & Permissions)
+              3. የFirebase Console መዋቅር እና መረጃ
             </h4>
             <p className="text-slate-600 text-[11px] leading-relaxed">
-              በAppwrite Console ውስጥ <strong>Databases</strong> እና <strong>Storage</strong> ፈጥረው ከዚህ ጋር መገናኘታቸውን ያረጋግጡ፦
+              መተግበሪያው ሙሉ በሙሉ በ<strong>Firebase Firestore</strong> እና <strong>Firebase Storage</strong> ላይ ይሰራል፦
             </p>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <span className="font-bold text-slate-700 text-[11px]">የAppwrite መረጃ ቅንብር፦</span>
+                <span className="font-bold text-slate-700 text-[11px]">የFirebase ፕሮጀክት መረጃ፦</span>
                 <button
                   type="button"
-                  onClick={copyAppwriteSetup}
+                  onClick={copyFirebaseSetup}
                   className="bg-blue-600 hover:bg-blue-500 text-white px-2 py-0.5 rounded text-[10px] flex items-center gap-1 cursor-pointer"
                 >
                   {copiedSetupNote ? (
@@ -597,8 +440,44 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
                 </button>
               </div>
               <div className="bg-slate-900 text-emerald-300 font-mono text-[10px] p-2.5 rounded-xl overflow-x-auto">
-                <pre>{appwriteSchemaGuide}</pre>
+                <pre>{firebaseSetupGuide}</pre>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="font-bold text-slate-700 text-[11px]">
+                  የFirestore Rules (Permission Denied ለማስተካከል)፦
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={consoleRulesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-amber-600 hover:bg-amber-500 text-white px-2 py-0.5 rounded text-[10px] font-bold"
+                  >
+                    Rules ገጽ ክፈት ↗
+                  </a>
+                  <button
+                    type="button"
+                    onClick={copyFirestoreRules}
+                    className="bg-blue-600 hover:bg-blue-500 text-white px-2 py-0.5 rounded text-[10px] flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedRulesNote ? (
+                      <CheckCircle2 className="w-3 h-3 text-white" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedRulesNote ? 'ተቀድቷል!' : 'Rules ኮፒ አድርግ'}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-slate-900 text-sky-200 font-mono text-[10px] p-2.5 rounded-xl overflow-x-auto max-h-48">
+                <pre>{recommendedFirestoreRules}</pre>
+              </div>
+              <p className="text-[10px] text-amber-900 leading-relaxed">
+                ማሳሰቢያ፦ መተግበሪያው Firebase Authentication ስለማይጠቀም፣ ከላይ ያሉት Rules ለሙከራ/ለመጀመር የተዘጋጁ ናቸው። ስርዓቱን በስፋት ከማጋራትዎ በፊት Firebase Auth (ለምሳሌ Google Sign-In) በመጨመር <code>request.auth != null</code> እንዲጠበቅ እንመክራለን።
+              </p>
             </div>
           </div>
         </div>
@@ -606,7 +485,7 @@ export const AppwriteSyncModal: React.FC<AppwriteSyncModalProps> = ({
         {/* Footer */}
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
           <span className="text-[11px] text-slate-400">
-            መረጃዎ በAppwrite ({activeProfile.id}) እና በLocal Storage ይቀመጣል።
+            መረጃዎ በFirebase ({activeProfile.id}) እና በLocal Storage / IndexedDB ይቀመጣል።
           </span>
           <button
             type="button"
