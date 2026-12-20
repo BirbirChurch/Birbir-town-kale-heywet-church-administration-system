@@ -805,6 +805,12 @@ export interface BibleSchoolStudentRecord {
   studyMode?: string;
   decidedFeeOverride?: number;
   paidAmount: number;
+  /** Optional explicit tuition-only portion eligible for upper-structure split */
+  tuitionPaidAmount?: number;
+  /** Optional registration fee paid (100% retained by school, excluded from upper split) */
+  registrationFeePaid?: number;
+  /** Optional book/exam/other non-tuition fee paid (100% retained by school, excluded from upper split) */
+  otherFeePaid?: number;
   receiptNumber?: string;
   paymentDate?: string;
   scholarshipStatus?: string;

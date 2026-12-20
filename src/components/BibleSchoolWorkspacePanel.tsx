@@ -301,6 +301,8 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
   const [stScholarship, setStScholarship] = useState(SCHOLARSHIP_STATUSES[0]);
   const [stFeeOverride, setStFeeOverride] = useState('');
   const [stPaidAmount, setStPaidAmount] = useState('0');
+  const [stRegFeePaid, setStRegFeePaid] = useState('');
+  const [stOtherFeePaid, setStOtherFeePaid] = useState('');
   const [stReceipt, setStReceipt] = useState('');
   const [stPaymentDate, setStPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [stStatus, setStStatus] = useState(STUDENT_STATUSES[0]);
@@ -313,9 +315,10 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
       buildUpperStructureReports(
         students,
         ensureUpperDistributionConfig(upperDistribution, currentYear),
-        currentYear
+        currentYear,
+        feeDecisions
       ).grandTotals,
-    [students, upperDistribution, currentYear]
+    [students, upperDistribution, currentYear, feeDecisions]
   );
 
   // Quick Payment Modal & Inline 1-Click Payment Controls
@@ -489,6 +492,8 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
     setStScholarship(SCHOLARSHIP_STATUSES[0]);
     setStFeeOverride('');
     setStPaidAmount('0');
+    setStRegFeePaid('');
+    setStOtherFeePaid('');
     setStReceipt('');
     setStPaymentDate(new Date().toISOString().split('T')[0]);
     setStStatus(STUDENT_STATUSES[0]);
@@ -517,6 +522,10 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
       typeof st.decidedFeeOverride === 'number' ? String(st.decidedFeeOverride) : ''
     );
     setStPaidAmount(String(st.paidAmount || 0));
+    setStRegFeePaid(
+      typeof st.registrationFeePaid === 'number' ? String(st.registrationFeePaid) : ''
+    );
+    setStOtherFeePaid(typeof st.otherFeePaid === 'number' ? String(st.otherFeePaid) : '');
     setStReceipt(st.receiptNumber || '');
     setStPaymentDate(st.paymentDate || new Date().toISOString().split('T')[0]);
     setStStatus(st.status || STUDENT_STATUSES[0]);
@@ -530,6 +539,10 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
     e.preventDefault();
     if (!stName.trim()) return;
     const paidNum = Math.max(0, Number(stPaidAmount) || 0);
+    const regFeePaidNum =
+      stRegFeePaid.trim() !== '' ? Math.max(0, Number(stRegFeePaid) || 0) : undefined;
+    const otherFeePaidNum =
+      stOtherFeePaid.trim() !== '' ? Math.max(0, Number(stOtherFeePaid) || 0) : undefined;
     const overrideNum = stFeeOverride.trim() !== '' ? Math.max(0, Number(stFeeOverride) || 0) : undefined;
 
     const record: BibleSchoolStudentRecord = {
@@ -548,6 +561,8 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
       studyMode: stStudyMode,
       decidedFeeOverride: overrideNum,
       paidAmount: paidNum,
+      registrationFeePaid: regFeePaidNum,
+      otherFeePaid: otherFeePaidNum,
       receiptNumber: stReceipt.trim() || undefined,
       paymentDate: paidNum > 0 ? stPaymentDate : undefined,
       scholarshipStatus: stScholarship,
@@ -3364,8 +3379,8 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
                   {' · '}
                   <span className="text-slate-500">
                     {t(
-                      `ከ${upperSplitQuickSummary.eligibleStudents} ከፋይ ተማሪዎች (${upperSplitQuickSummary.excludedStudents} ተገለዋል)`,
-                      `${upperSplitQuickSummary.eligibleStudents} paying (${upperSplitQuickSummary.excludedStudents} excluded)`
+                      `ከ${upperSplitQuickSummary.eligibleStudents} ከፋይ ተማሪዎች (${upperSplitQuickSummary.excludedStudents} ተገለዋል · ምዝገባ/ሌላ 100% ለት/ቤቱ${upperSplitQuickSummary.excludedNonTuitionTotal > 0 ? `፦ ${upperSplitQuickSummary.excludedNonTuitionTotal.toLocaleString()} ብር` : ''})`,
+                      `${upperSplitQuickSummary.eligibleStudents} paying (${upperSplitQuickSummary.excludedStudents} excluded · reg/other 100% school${upperSplitQuickSummary.excludedNonTuitionTotal > 0 ? `: ${upperSplitQuickSummary.excludedNonTuitionTotal.toLocaleString()} ETB` : ''})`
                     )}
                   </span>
                 </div>
@@ -4700,6 +4715,7 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
         <BibleSchoolUpperSplitPanel
           currentYear={currentYear}
           students={students}
+          feeDecisions={feeDecisions}
           upperDistribution={upperDistribution}
           compactTables={compactTables}
           onSaveUpperDistribution={(next) => onSaveUpperDistribution?.(next)}
@@ -5012,6 +5028,43 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
                 </div>
               </div>
 
+              <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 space-y-2">
+                <div className="text-[11px] font-bold text-emerald-950">
+                  {t(
+                    'የምዝገባና ሌላ ክፍያ መለያ (አማራጭ — 100% ለት/ቤቱ፣ ለላይኛው መዋቅር አይካተትም)',
+                    'Optional Reg/Other Fee Breakdown (100% School, Excluded from Upper Split)'
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      {t('የምዝገባ ክፍያ (ብር)', 'Registration Fee Paid (ETB)')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={stRegFeePaid}
+                      onChange={(e) => setStRegFeePaid(e.target.value)}
+                      placeholder={t('ባዶ ከሆነ ከሴሚስተር ውሳኔ ይቀነሳል', 'Auto-deduct from semester rule')}
+                      className="w-full px-3 py-1.5 border border-emerald-200 rounded-xl bg-white font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      {t('መጽሐፍ/ፈተና/ሌላ ክፍያ (ብር)', 'Book/Exam/Other Fee Paid (ETB)')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={stOtherFeePaid}
+                      onChange={(e) => setStOtherFeePaid(e.target.value)}
+                      placeholder={t('ባዶ ከሆነ ከሴሚስተር ውሳኔ ይቀነሳል', 'Auto-deduct from semester rule')}
+                      className="w-full px-3 py-1.5 border border-emerald-200 rounded-xl bg-white font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">{t('ደረሰኝ ቁጥር', 'Receipt No.')}</label>
@@ -5201,6 +5254,12 @@ export const BibleSchoolWorkspacePanel: React.FC<BibleSchoolWorkspacePanelProps>
                         {currentRemaining.toLocaleString()} ብር
                       </div>
                     </div>
+                  </div>
+                  <div className="text-[10px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 font-semibold">
+                    {t(
+                      'ማሳሰቢያ፦ የመመዘገቢያ እና ሌላ ክፍያ (መጽሐፍ/ፈተና) 100% ለት/ቤቱ ነው፤ ለላይኛው መዋቅር ክፍፍል የሚካተተው የተማሪ የትምህርት ክፍያ ብቻ ነው።',
+                      'Note: Registration and other fees (books/exams) stay 100% with the school. Only student tuition counts toward upper-structure splits.'
+                    )}
                   </div>
                 </div>
 

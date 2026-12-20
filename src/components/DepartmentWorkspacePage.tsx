@@ -1852,18 +1852,21 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
         const splitReport = buildUpperStructureReports(
           ws.bibleSchoolStudents || [],
           ws.bibleSchoolUpperDistribution,
-          currentYear
+          currentYear,
+          ws.bibleSchoolFeeDecisions
         );
         const semNameAm = (sem: string) =>
           sem === 'sem1' ? '1ኛ ሴሚስተር' : sem === 'sem2' ? '2ኛ ሴሚስተር' : 'ክረምት / ልዩ';
         const bsUpperRows = [
-          [`የመጽሐፍ ቅዱስ ትምህርት ቤት — የላይኛው መዋቅር ተለዋዋጭ ክፍፍል (${currentYear} ዓ/ም)`],
-          ['ተከፋይ', 'ሴሚስተር / ፕሮግራም', 'ከፋይ ተማሪ', 'የተገለሉ', 'ጠቅላላ ክፍያ', 'ዋና ጽ/ቤት (ብር)', 'ቀጠና (ብር)', 'ጠቅላላ የላይኛው መዋቅር', 'ት/ቤቱ ቀሪ'],
+          [`የመጽሐፍ ቅዱስ ትምህርት ቤት — የላይኛው መዋቅር ተለዋዋጭ ክፍፍል (${currentYear} ዓ/ም) — ምዝገባና ሌላ ገቢ 100% ለት/ቤቱ`],
+          ['ተከፋይ', 'ሴሚስተር / ፕሮግራም', 'ከፋይ ተማሪ', 'የተገለሉ', 'ጠቅላላ የተከፈለ', 'ምዝገባ/ሌላ (100% ት/ቤት)', 'የትምህርት ክፍያ መሠረት', 'ዋና ጽ/ቤት (ብር)', 'ቀጠና (ብር)', 'ጠቅላላ የላይኛው መዋቅር', 'ት/ቤቱ ጠቅላላ'],
           ...splitReport.combinedSemesterTotals.map((row) => [
             'ጠቅላላ ሴሚስተር (ድግሪ+ድፕሎማ)',
             `${row.academicYear} ${semNameAm(row.semester)}`,
             row.eligibleStudents,
             row.excludedStudents,
+            row.grossCollectedTotal,
+            row.excludedNonTuitionTotal,
             row.eligiblePaidTotal,
             row.headOfficeAmount,
             row.zonalOfficeAmount,
@@ -1871,13 +1874,15 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
             row.schoolRetainedAmount
           ]),
           [],
-          ['ፕሮግራም (ተለያይቶ)', 'ሴሚስተር', 'ከፋይ ተማሪ', 'ዋና %', 'ቀጠና %', 'ጠቅላላ ክፍያ', 'ዋና ጽ/ቤት (ብር)', 'ቀጠና (ብር)', 'ት/ቤቱ ቀሪ'],
+          ['ፕሮግራም (ተለያይቶ)', 'ሴሚስተር', 'ከፋይ ተማሪ', 'ዋና %', 'ቀጠና %', 'ጠቅላላ የተከፈለ', 'ምዝገባ/ሌላ (100% ት/ቤት)', 'የትምህርት ክፍያ መሠረት', 'ዋና ጽ/ቤት (ብር)', 'ቀጠና (ብር)', 'ት/ቤቱ ጠቅላላ'],
           ...splitReport.separateByProgram.map((row) => [
             row.program === 'degree' ? 'ድግሪ (Degree)' : 'ድፕሎማ (Diploma)',
             `${row.academicYear} ${semNameAm(row.semester)}`,
             row.eligibleStudents,
             `${row.headOfficePct}%`,
             `${row.zonalOfficePct}%`,
+            row.grossCollectedTotal,
+            row.excludedNonTuitionTotal,
             row.eligiblePaidTotal,
             row.headOfficeAmount,
             row.zonalOfficeAmount,

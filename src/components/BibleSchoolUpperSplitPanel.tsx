@@ -17,6 +17,7 @@ import {
   X
 } from 'lucide-react';
 import {
+  BibleSchoolSemesterFeeDecision,
   BibleSchoolSemesterKey,
   BibleSchoolSemesterUpperSplitRule,
   BibleSchoolStudentEligibilityCategory,
@@ -43,6 +44,7 @@ import {
 interface BibleSchoolUpperSplitPanelProps {
   currentYear: string;
   students: BibleSchoolStudentRecord[];
+  feeDecisions?: BibleSchoolSemesterFeeDecision[];
   upperDistribution?: BibleSchoolUpperDistributionConfig;
   compactTables?: boolean;
   onSaveUpperDistribution: (next: BibleSchoolUpperDistributionConfig) => void;
@@ -67,6 +69,7 @@ const getSemesterLabel = (key: BibleSchoolSemesterKey, lang: 'am' | 'en') => {
 export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProps> = ({
   currentYear,
   students,
+  feeDecisions,
   upperDistribution,
   compactTables = false,
   onSaveUpperDistribution,
@@ -114,8 +117,8 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
   const [jsonError, setJsonError] = useState('');
 
   const reportBundle = useMemo(
-    () => buildUpperStructureReports(students, upperDistribution, currentYear),
-    [students, upperDistribution, currentYear]
+    () => buildUpperStructureReports(students, upperDistribution, currentYear, feeDecisions),
+    [students, upperDistribution, currentYear, feeDecisions]
   );
 
   const { config, separateByProgram, combinedSemesterTotals, studentAuditRows, grandTotals } =
@@ -405,8 +408,8 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {t(
-                'በየሴሚስተሩ ከነቁ ከፋይ ተማሪዎች (ACTIVE_PAYING) ከተከፈለው ገንዘብ ላይ በቀጥታ የሚሰላ — በት/ቤት ስፖንሰር፣ ነጻ ስኮላርሺፕ፣ ያቋረጡ እና ውዝድሮ ተማሪዎች ሙሉ በሙሉ ይገለላሉ።',
-                'Calculated dynamically on ACTIVE_PAYING student payments per semester. Sponsored, Free Scholarship, Dropout & Withdrawal students are completely excluded.'
+                'በየሴሚስተሩ ከነቁ ከፋይ ተማሪዎች (ACTIVE_PAYING) ከተከፈለው የትምህርት ክፍያ (Tuition) ላይ ብቻ የሚሰላ — የመመዘገቢያ ገንዘብ፣ መጽሐፍ/ፈተና እና ሌላ ማንኛውም ገቢ አይካተትም (100% ለትምህርት ቤቱ ነው)። በት/ቤት ስፖንሰር፣ ነጻ ስኮላርሺፕ፣ ያቋረጡ እና ውዝድሮ ተማሪዎች ሙሉ በሙሉ ይገለላሉ።',
+                'Calculated dynamically on ACTIVE_PAYING student tuition payments ONLY. Registration fees, book/exam fees, and all other income are excluded (100% retained by the school). Sponsored, Free Scholarship, Dropout & Withdrawal students are excluded.'
               )}
             </p>
           </div>
@@ -535,8 +538,11 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
               {grandTotals.schoolRetainedAmount.toLocaleString()} {t('ብር', 'ETB')}
             </div>
             <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
-              {t('ከፋይ ተማሪ', 'Eligible')} {grandTotals.eligibleStudents} ·{' '}
-              {t('የተገለሉ', 'Excluded')} {grandTotals.excludedStudents}
+              {t('ከትምህርት', 'Tuition')} {grandTotals.schoolRetainedFromTuition.toLocaleString()}
+              {grandTotals.excludedNonTuitionTotal > 0
+                ? ` + ${t('ምዝገባ/ሌላ', 'Reg/Other')} ${grandTotals.excludedNonTuitionTotal.toLocaleString()}`
+                : ''}{' '}
+              · {t('ከፋይ', 'Elig.')} {grandTotals.eligibleStudents}
             </div>
           </div>
         </div>
@@ -546,13 +552,19 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
           <div>
             <strong className="text-slate-900">{t('የስሌት ሕግ፦', 'Rule:')}</strong>{' '}
             {t(
-              'ACTIVE_PAYING ተማሪዎች ብቻ ይካተታሉ (SCHOOL_SPONSORED / FREE_SCHOLARSHIP / DROPOUT / WITHDRAWAL 0% ይሆናሉ)። ያለፉ ሴሚስተሮች % ውሳኔዎች ሳይቀየሩ ይጠበቃሉ።',
-              'Only ACTIVE_PAYING students count. Sponsored, Free Scholarship, Dropout & Withdrawal students are ignored (0 ETB). Past semester rates remain locked.'
+              'የመመዘገቢያ ክፍያ እና ሌላ ማንኛውም ገቢ (መጽሐፍ/ፈተና) ለላይኛው መዋቅር አይካተትም — ሁሌም 100% ለትምህርት ቤቱ ነው። ስሌቱ የሚከናወነው በንቁ ከፋይ ተማሪዎች (ACTIVE_PAYING) የትምህርት ክፍያ (Tuition) ላይ ብቻ ነው።',
+              'Registration fees and all other non-tuition income (books/exams/other) NEVER enter upper-structure splits — 100% belongs to the school. Only ACTIVE_PAYING student tuition is split.'
             )}
           </div>
           <div className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
-            {t('የተሰበሰበ ብቁ ክፍያ፦', 'Eligible Paid:')}{' '}
+            {t('የትምህርት ክፍያ መሠረት፦', 'Tuition Split Base:')}{' '}
             {grandTotals.eligiblePaidTotal.toLocaleString()} {t('ብር', 'ETB')}
+            {grandTotals.excludedNonTuitionTotal > 0 && (
+              <span className="text-emerald-800 ml-2">
+                ({t('የተቀነሰ ምዝገባ/ሌላ፦', 'Excl. Reg/Other:')}{' '}
+                {grandTotals.excludedNonTuitionTotal.toLocaleString()} {t('ብር', 'ETB')})
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -726,7 +738,7 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                   <tr>
                     <th className="px-3 py-2.5 font-bold whitespace-nowrap">{t('ዓ/ም እና ሴሚስተር', 'Semester')}</th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ከፋይ / የተገለሉ', 'Eligible / Excl.')}</th>
-                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('የተሰበሰበ ብቁ ክፍያ', 'Eligible Paid')}</th>
+                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('የትምህርት ክፍያ (መሠረት)', 'Tuition Base')}</th>
                     <th className="px-3 py-2.5 font-bold text-right">
                       <div>{t('ዋና ቃለ ሕይወት ጽ/ቤት', 'Head Office')}</div>
                     </th>
@@ -734,7 +746,7 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                       <div>{t('ደቡብ ምዕራብ ቀጠና', 'Zonal Office')}</div>
                     </th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ጠቅላላ የላይኛው መዋቅር', 'Total Upper')}</th>
-                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ለት/ቤቱ የቀረ', 'School Retained')}</th>
+                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ለት/ቤቱ የቀረ (ጠቅላላ)', 'School Total')}</th>
                     <th className="px-3 py-2.5 font-bold text-right sticky right-0 bg-slate-900 print:hidden">{t('ማስተላለፊያ', 'Remit')}</th>
                   </tr>
                 </thead>
@@ -759,8 +771,15 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                           <span className="text-slate-400"> / </span>
                           <span className="font-semibold text-rose-600">{c.excludedStudents}</span>
                         </td>
-                        <td className={`px-3 ${rowPad} text-right tabular-nums font-bold text-slate-900 whitespace-nowrap`}>
-                          {c.eligiblePaidTotal.toLocaleString()} {t('ብር', 'ETB')}
+                        <td className={`px-3 ${rowPad} text-right tabular-nums whitespace-nowrap`}>
+                          <div className="font-bold text-slate-900">
+                            {c.eligiblePaidTotal.toLocaleString()} {t('ብር', 'ETB')}
+                          </div>
+                          {c.excludedNonTuitionTotal > 0 && (
+                            <div className="text-[10px] text-emerald-700">
+                              {t('ምዝገባ/ሌላ ተቀንሷል፦', 'Excl. reg/other:')} -{c.excludedNonTuitionTotal.toLocaleString()}
+                            </div>
+                          )}
                         </td>
                         <td className={`px-3 ${rowPad} text-right tabular-nums whitespace-nowrap`}>
                           <div className="font-extrabold text-blue-950">
@@ -783,8 +802,15 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                         <td className={`px-3 ${rowPad} text-right tabular-nums font-extrabold text-amber-800 whitespace-nowrap`}>
                           {c.totalUpperStructureAmount.toLocaleString()} {t('ብር', 'ETB')}
                         </td>
-                        <td className={`px-3 ${rowPad} text-right tabular-nums font-extrabold text-emerald-800 whitespace-nowrap`}>
-                          {c.schoolRetainedAmount.toLocaleString()} {t('ብር', 'ETB')}
+                        <td className={`px-3 ${rowPad} text-right tabular-nums whitespace-nowrap`}>
+                          <div className="font-extrabold text-emerald-800">
+                            {c.schoolRetainedAmount.toLocaleString()} {t('ብር', 'ETB')}
+                          </div>
+                          {c.excludedNonTuitionTotal > 0 && (
+                            <div className="text-[10px] text-slate-500">
+                              {c.schoolRetainedFromTuition.toLocaleString()} + {c.excludedNonTuitionTotal.toLocaleString()}
+                            </div>
+                          )}
                         </td>
                         <td className={`px-3 ${rowPad} text-right sticky right-0 bg-white group-hover:bg-slate-50 border-l border-slate-100 print:hidden`}>
                           <div className="inline-flex flex-wrap justify-end gap-1">
@@ -883,11 +909,11 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                     <th className="px-3 py-2.5 font-bold whitespace-nowrap">{t('ዓ/ም እና ሴሚስተር', 'Semester')}</th>
                     <th className="px-3 py-2.5 font-bold whitespace-nowrap">{t('ፕሮግራም', 'Program')}</th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ብቁ / የተገለሉ', 'Eligible / Excl.')}</th>
-                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('የተሰበሰበ ብቁ ክፍያ', 'Eligible Paid')}</th>
+                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('የትምህርት ክፍያ (መሠረት)', 'Tuition Base')}</th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ዋናው ጽ/ቤት (% · ብር)', 'Head Office')}</th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ቀጠና (% · ብር)', 'Zonal Office')}</th>
                     <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ጠቅላላ ላይኛው (% · ብር)', 'Upper Total')}</th>
-                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ለት/ቤቱ (% · ብር)', 'School Retained')}</th>
+                    <th className="px-3 py-2.5 font-bold text-right whitespace-nowrap">{t('ለት/ቤቱ (% · ጠቅላላ ብር)', 'School Total')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -910,8 +936,15 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                         <span className="text-slate-400"> / </span>
                         <span className="font-semibold text-rose-600">{r.excludedStudents}</span>
                       </td>
-                      <td className={`px-3 ${rowPad} text-right tabular-nums font-bold text-slate-900 whitespace-nowrap`}>
-                        {r.eligiblePaidTotal.toLocaleString()} {t('ብር', 'ETB')}
+                      <td className={`px-3 ${rowPad} text-right tabular-nums whitespace-nowrap`}>
+                        <div className="font-bold text-slate-900">
+                          {r.eligiblePaidTotal.toLocaleString()} {t('ብር', 'ETB')}
+                        </div>
+                        {r.excludedNonTuitionTotal > 0 && (
+                          <div className="text-[10px] text-emerald-700">
+                            {t('ምዝገባ/ሌላ፦', 'Reg/Other:')} -{r.excludedNonTuitionTotal.toLocaleString()}
+                          </div>
+                        )}
                       </td>
                       <td className={`px-3 ${rowPad} text-right tabular-nums whitespace-nowrap`}>
                         <span className="text-[11px] text-slate-500 mr-1.5">{r.headOfficePct}% ·</span>
@@ -1007,7 +1040,8 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                     <th className="px-3 py-2 font-bold">{t('ተማሪ', 'Student')}</th>
                     <th className="px-3 py-2 font-bold">{t('ፕሮግራም / ሴሚስተር', 'Program & Sem')}</th>
                     <th className="px-3 py-2 font-bold">{t('የብቁነት ሁኔታ (Eligibility)', 'Eligibility Status')}</th>
-                    <th className="px-3 py-2 font-bold text-right">{t('የተከፈለ', 'Paid')}</th>
+                    <th className="px-3 py-2 font-bold text-right">{t('ጠቅላላ / ምዝገባ-ሌላ', 'Gross / Excl.')}</th>
+                    <th className="px-3 py-2 font-bold text-right">{t('የትምህርት መሠረት', 'Tuition Base')}</th>
                     <th className="px-3 py-2 font-bold text-right">{t('ዋና ጽ/ቤት', 'Head Office')}</th>
                     <th className="px-3 py-2 font-bold text-right">{t('ቀጠና', 'Zonal')}</th>
                     <th className="px-3 py-2 font-bold text-right">{t('ለት/ቤቱ', 'School')}</th>
@@ -1016,7 +1050,7 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {filteredAuditRows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-slate-500 font-bold">
+                      <td colSpan={9} className="px-4 py-8 text-center text-slate-500 font-bold">
                         {t('ምንም ተማሪ አልተገኘም።', 'No matching student payment records.')}
                       </td>
                     </tr>
@@ -1080,8 +1114,16 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                             </div>
                           )}
                         </td>
+                        <td className={`px-3 ${rowPad} text-right tabular-nums`}>
+                          <div className="font-bold text-slate-900">{a.paidAmount.toLocaleString()}</div>
+                          {a.excludedNonTuitionAmount > 0 && (
+                            <div className="text-[10px] text-emerald-700">
+                              -{a.excludedNonTuitionAmount.toLocaleString()}
+                            </div>
+                          )}
+                        </td>
                         <td className={`px-3 ${rowPad} text-right tabular-nums font-bold text-slate-900`}>
-                          {a.paidAmount.toLocaleString()}
+                          {a.tuitionBasisAmount.toLocaleString()}
                         </td>
                         <td className={`px-3 ${rowPad} text-right tabular-nums font-bold text-blue-950`}>
                           {a.eligible ? a.headOfficeAmount.toLocaleString() : '0'}
@@ -1090,7 +1132,7 @@ export const BibleSchoolUpperSplitPanel: React.FC<BibleSchoolUpperSplitPanelProp
                           {a.eligible ? a.zonalOfficeAmount.toLocaleString() : '0'}
                         </td>
                         <td className={`px-3 ${rowPad} text-right tabular-nums font-bold text-emerald-800`}>
-                          {a.eligible ? a.schoolRetainedAmount.toLocaleString() : '0'}
+                          {a.schoolRetainedAmount.toLocaleString()}
                         </td>
                       </tr>
                     ))

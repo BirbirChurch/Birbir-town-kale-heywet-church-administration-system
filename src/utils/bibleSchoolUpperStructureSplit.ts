@@ -1,6 +1,7 @@
 import {
   BibleSchoolProgram,
   BibleSchoolProgramPercentageRule,
+  BibleSchoolSemesterFeeDecision,
   BibleSchoolSemesterKey,
   BibleSchoolSemesterUpperSplitRule,
   BibleSchoolStudentEligibilityCategory,
@@ -88,7 +89,14 @@ export interface UpperSplitPaymentRecord {
   semesterId: string;
   programLevel: 'Diploma' | 'Degree';
   studentStatus: BibleSchoolStudentEligibilityCategory;
+  /** Gross amount paid by the student (may include registration/book/exam fees). */
   paidAmount: number;
+  /** Optional explicit tuition-only amount (excludes registration & all other school fees). */
+  tuitionPaidAmount?: number;
+  /** Registration fee excluded from upper structure split (100% retained by school). */
+  registrationFeeExcluded?: number;
+  /** Book/exam/other non-tuition fees excluded from upper structure split (100% retained by school). */
+  otherFeeExcluded?: number;
 }
 
 export interface UpperSplitSemesterRates {
@@ -98,41 +106,188 @@ export interface UpperSplitSemesterRates {
 
 export interface CalculatedPaymentSplitResult {
   eligible: boolean;
+  /** Tuition-only base amount on which upper-structure percentages are applied. */
+  tuitionBasisAmount: number;
+  /** Registration + book/exam + other income kept 100% by the school. */
+  excludedNonTuitionAmount: number;
   headOfficeAmount: number;
   zonalOfficeAmount: number;
   totalUpperStructureAmount: number;
+  schoolRetainedFromTuition: number;
+  /** Total kept by the school (remaining tuition + 100% of excluded reg/other fees). */
   schoolRetainedAmount: number;
 }
 
 const roundMoney = (val: number): number => Math.round((Number(val) || 0) * 100) / 100;
 
+export interface StudentTuitionSplitBasis {
+  grossPaidAmount: number;
+  registrationFeeExcluded: number;
+  otherFeeExcluded: number;
+  excludedNonTuitionAmount: number;
+  tuitionBasisAmount: number;
+  source: 'explicit' | 'fee_decision' | 'unbroken_total';
+}
+
+export const resolveMatchingFeeDecision = (
+  student: BibleSchoolStudentRecord,
+  feeDecisions: BibleSchoolSemesterFeeDecision[] | undefined
+): BibleSchoolSemesterFeeDecision | undefined => {
+  if (!feeDecisions || feeDecisions.length === 0) return undefined;
+  return (
+    feeDecisions.find(
+      (d) =>
+        String(d.year) === String(student.academicYear) &&
+        d.semester === student.semester &&
+        d.program === student.program
+    ) ||
+    feeDecisions.find(
+      (d) => d.semester === student.semester && d.program === student.program
+    ) ||
+    feeDecisions.find((d) => d.program === student.program)
+  );
+};
+
+/**
+ * Splits a student's paidAmount into:
+ *  - registrationFeeExcluded (100% school — NEVER shared with upper structure)
+ *  - otherFeeExcluded (book/exam/other — 100% school — NEVER shared with upper structure)
+ *  - tuitionBasisAmount (ONLY student tuition enters the upper-structure percentage split)
+ */
+export const resolveStudentTuitionSplitBasis = (
+  student: BibleSchoolStudentRecord,
+  feeDecisions?: BibleSchoolSemesterFeeDecision[]
+): StudentTuitionSplitBasis => {
+  const grossPaidAmount = roundMoney(Math.max(0, Number(student.paidAmount) || 0));
+
+  const hasExplicitBreakdown =
+    student.tuitionPaidAmount !== undefined ||
+    student.registrationFeePaid !== undefined ||
+    student.otherFeePaid !== undefined;
+
+  if (hasExplicitBreakdown) {
+    const rawReg = roundMoney(Math.max(0, Number(student.registrationFeePaid) || 0));
+    const rawOther = roundMoney(Math.max(0, Number(student.otherFeePaid) || 0));
+    const registrationFeeExcluded = roundMoney(Math.min(grossPaidAmount, rawReg));
+    const afterReg = roundMoney(Math.max(0, grossPaidAmount - registrationFeeExcluded));
+    const otherFeeExcluded = roundMoney(Math.min(afterReg, rawOther));
+
+    let tuitionBasisAmount: number;
+    if (student.tuitionPaidAmount !== undefined) {
+      tuitionBasisAmount = roundMoney(
+        Math.max(0, Math.min(grossPaidAmount, Number(student.tuitionPaidAmount) || 0))
+      );
+    } else {
+      tuitionBasisAmount = roundMoney(Math.max(0, afterReg - otherFeeExcluded));
+    }
+
+    const excludedNonTuitionAmount = roundMoney(
+      Math.max(0, grossPaidAmount - tuitionBasisAmount)
+    );
+    return {
+      grossPaidAmount,
+      registrationFeeExcluded,
+      otherFeeExcluded,
+      excludedNonTuitionAmount,
+      tuitionBasisAmount,
+      source: 'explicit'
+    };
+  }
+
+  const matchingDecision = resolveMatchingFeeDecision(student, feeDecisions);
+  if (matchingDecision) {
+    const factor = student.scholarshipStatus === 'ግማሽ ነጻ (50%)' ? 0.5 : 1;
+    const decidedReg = roundMoney(Math.max(0, (Number(matchingDecision.registrationFee) || 0) * factor));
+    const decidedOther = roundMoney(Math.max(0, (Number(matchingDecision.bookAndExamFee) || 0) * factor));
+
+    if (decidedReg > 0 || decidedOther > 0) {
+      // Non-tuition school fees (registration, book/exam) are deducted first so they NEVER enter upper split.
+      const registrationFeeExcluded = roundMoney(Math.min(grossPaidAmount, decidedReg));
+      const afterReg = roundMoney(Math.max(0, grossPaidAmount - registrationFeeExcluded));
+      const otherFeeExcluded = roundMoney(Math.min(afterReg, decidedOther));
+      const tuitionBasisAmount = roundMoney(Math.max(0, afterReg - otherFeeExcluded));
+      const excludedNonTuitionAmount = roundMoney(registrationFeeExcluded + otherFeeExcluded);
+
+      return {
+        grossPaidAmount,
+        registrationFeeExcluded,
+        otherFeeExcluded,
+        excludedNonTuitionAmount,
+        tuitionBasisAmount,
+        source: 'fee_decision'
+      };
+    }
+  }
+
+  return {
+    grossPaidAmount,
+    registrationFeeExcluded: 0,
+    otherFeeExcluded: 0,
+    excludedNonTuitionAmount: 0,
+    tuitionBasisAmount: grossPaidAmount,
+    source: 'unbroken_total'
+  };
+};
+
 export function calculatePaymentSplit(
   payment: UpperSplitPaymentRecord,
   semesterRates: UpperSplitSemesterRates
 ): CalculatedPaymentSplitResult {
+  const grossPaid = roundMoney(Math.max(0, Number(payment.paidAmount) || 0));
+  const explicitNonTuition = roundMoney(
+    Math.max(0, Number(payment.registrationFeeExcluded) || 0) +
+      Math.max(0, Number(payment.otherFeeExcluded) || 0)
+  );
+  const tuitionBasisAmount =
+    payment.tuitionPaidAmount !== undefined
+      ? roundMoney(Math.max(0, Math.min(grossPaid, Number(payment.tuitionPaidAmount) || 0)))
+      : roundMoney(Math.max(0, grossPaid - explicitNonTuition));
+  const excludedNonTuitionAmount = roundMoney(Math.max(0, grossPaid - tuitionBasisAmount));
+
   // 1. ስፖንሰር፣ ነጻ ስኮላርሺፕ፣ ያቋረጡ እና ውዝድሮ ተማሪዎችን ሙሉ በሙሉ ማግለል
-  if (payment.studentStatus !== 'ACTIVE_PAYING' || payment.paidAmount <= 0) {
+  if (payment.studentStatus !== 'ACTIVE_PAYING') {
     return {
       eligible: false,
+      tuitionBasisAmount: 0,
+      excludedNonTuitionAmount: 0,
       headOfficeAmount: 0,
       zonalOfficeAmount: 0,
       totalUpperStructureAmount: 0,
+      schoolRetainedFromTuition: 0,
       schoolRetainedAmount: 0
     };
   }
 
-  // 2. ለሴሚስተሩ እና ለፕሮግራሙ የተወሰነውን ፐርሰንት መውሰድ
+  // 2. የምዝገባ ወይም ሌላ ክፍያ ብቻ ከሆነ (የትምህርት ክፍያ 0) — 100% ለትምህርት ቤቱ ነው
+  if (tuitionBasisAmount <= 0) {
+    return {
+      eligible: false,
+      tuitionBasisAmount: 0,
+      excludedNonTuitionAmount,
+      headOfficeAmount: 0,
+      zonalOfficeAmount: 0,
+      totalUpperStructureAmount: 0,
+      schoolRetainedFromTuition: 0,
+      schoolRetainedAmount: excludedNonTuitionAmount
+    };
+  }
+
+  // 3. ለሴሚስተሩ እና ለፕሮግራሙ የተወሰነውን ፐርሰንት በትምህርት ክፍያ (Tuition) ብቻ ላይ ማስላት
   const rates = semesterRates[payment.programLevel];
-  const headOfficeAmount = roundMoney((payment.paidAmount * rates.headOfficePct) / 100);
-  const zonalOfficeAmount = roundMoney((payment.paidAmount * rates.zonalOfficePct) / 100);
+  const headOfficeAmount = roundMoney((tuitionBasisAmount * rates.headOfficePct) / 100);
+  const zonalOfficeAmount = roundMoney((tuitionBasisAmount * rates.zonalOfficePct) / 100);
   const totalUpperStructureAmount = roundMoney(headOfficeAmount + zonalOfficeAmount);
-  const schoolRetainedAmount = roundMoney(payment.paidAmount - totalUpperStructureAmount);
+  const schoolRetainedFromTuition = roundMoney(tuitionBasisAmount - totalUpperStructureAmount);
+  const schoolRetainedAmount = roundMoney(schoolRetainedFromTuition + excludedNonTuitionAmount);
 
   return {
     eligible: true,
+    tuitionBasisAmount,
+    excludedNonTuitionAmount,
     headOfficeAmount,
     zonalOfficeAmount,
     totalUpperStructureAmount,
+    schoolRetainedFromTuition,
     schoolRetainedAmount
   };
 }
@@ -262,10 +417,20 @@ export interface UpperProgramSplitReportRow {
   excludedStudents: number;
   excludedZeroPaid: number;
   excludedByStatus: Record<Exclude<BibleSchoolStudentEligibilityCategory, 'ACTIVE_PAYING'>, number>;
+  /** Gross collected from ACTIVE_PAYING students (includes registration & book/exam fees). */
+  grossCollectedTotal: number;
+  /** Registration fees excluded from upper split (100% school). */
+  excludedRegistrationTotal: number;
+  /** Book/exam/other fees excluded from upper split (100% school). */
+  excludedOtherFeesTotal: number;
+  /** Total non-tuition fees kept 100% by the school. */
+  excludedNonTuitionTotal: number;
+  /** Tuition-only eligible split base (excludes registration & all other fees). */
   eligiblePaidTotal: number;
   headOfficeAmount: number;
   zonalOfficeAmount: number;
   totalUpperStructureAmount: number;
+  schoolRetainedFromTuition: number;
   schoolRetainedAmount: number;
 }
 
@@ -277,10 +442,15 @@ export interface UpperCombinedSemesterReportRow {
   totalStudents: number;
   eligibleStudents: number;
   excludedStudents: number;
+  grossCollectedTotal: number;
+  excludedRegistrationTotal: number;
+  excludedOtherFeesTotal: number;
+  excludedNonTuitionTotal: number;
   eligiblePaidTotal: number;
   headOfficeAmount: number;
   zonalOfficeAmount: number;
   totalUpperStructureAmount: number;
+  schoolRetainedFromTuition: number;
   schoolRetainedAmount: number;
   diploma: UpperProgramSplitReportRow;
   degree: UpperProgramSplitReportRow;
@@ -297,9 +467,15 @@ export interface UpperStudentAuditRow {
   appliedTotalUpperPct: number;
   appliedSchoolRetainedPct: number;
   paidAmount: number;
+  registrationFeeExcluded: number;
+  otherFeeExcluded: number;
+  excludedNonTuitionAmount: number;
+  tuitionBasisAmount: number;
+  splitBasisSource: 'explicit' | 'fee_decision' | 'unbroken_total';
   headOfficeAmount: number;
   zonalOfficeAmount: number;
   totalUpperStructureAmount: number;
+  schoolRetainedFromTuition: number;
   schoolRetainedAmount: number;
 }
 
@@ -312,7 +488,8 @@ const SEMESTER_ORDER: Record<BibleSchoolSemesterKey, number> = {
 export const buildUpperStructureReports = (
   students: BibleSchoolStudentRecord[],
   rawConfig: BibleSchoolUpperDistributionConfig | undefined,
-  currentYear: string
+  currentYear: string,
+  feeDecisions?: BibleSchoolSemesterFeeDecision[]
 ) => {
   const config = ensureUpperDistributionConfig(rawConfig, currentYear);
 
@@ -347,10 +524,15 @@ export const buildUpperStructureReports = (
     totalStudents: 0,
     eligibleStudents: 0,
     excludedStudents: 0,
+    grossCollectedTotal: 0,
+    excludedRegistrationTotal: 0,
+    excludedOtherFeesTotal: 0,
+    excludedNonTuitionTotal: 0,
     eligiblePaidTotal: 0,
     headOfficeAmount: 0,
     zonalOfficeAmount: 0,
     totalUpperStructureAmount: 0,
+    schoolRetainedFromTuition: 0,
     schoolRetainedAmount: 0
   };
 
@@ -387,22 +569,30 @@ export const buildUpperStructureReports = (
         WITHDRAWAL: 0
       };
 
+      let grossCollectedTotal = 0;
+      let excludedRegistrationTotal = 0;
+      let excludedOtherFeesTotal = 0;
+      let excludedNonTuitionTotal = 0;
       let eligiblePaidTotal = 0;
       let headOfficeAmount = 0;
       let zonalOfficeAmount = 0;
       let totalUpperStructureAmount = 0;
+      let schoolRetainedFromTuition = 0;
       let schoolRetainedAmount = 0;
 
       groupStudents.forEach((st) => {
         const eligibilityCategory = classifyStudentEligibility(st);
-        const paidAmount = Math.max(0, Number(st.paidAmount) || 0);
+        const basis = resolveStudentTuitionSplitBasis(st, feeDecisions);
         const split = calculatePaymentSplit(
           {
             studentId: String(st.id),
             semesterId: `${period.academicYear}-${period.semester}`,
             programLevel: rateKey,
             studentStatus: eligibilityCategory,
-            paidAmount
+            paidAmount: basis.grossPaidAmount,
+            tuitionPaidAmount: basis.tuitionBasisAmount,
+            registrationFeeExcluded: basis.registrationFeeExcluded,
+            otherFeeExcluded: basis.otherFeeExcluded
           },
           rates
         );
@@ -412,11 +602,22 @@ export const buildUpperStructureReports = (
 
         if (split.eligible) {
           eligibleStudents += 1;
-          eligiblePaidTotal = roundMoney(eligiblePaidTotal + paidAmount);
+          grossCollectedTotal = roundMoney(grossCollectedTotal + basis.grossPaidAmount);
+          excludedRegistrationTotal = roundMoney(
+            excludedRegistrationTotal + basis.registrationFeeExcluded
+          );
+          excludedOtherFeesTotal = roundMoney(excludedOtherFeesTotal + basis.otherFeeExcluded);
+          excludedNonTuitionTotal = roundMoney(
+            excludedNonTuitionTotal + split.excludedNonTuitionAmount
+          );
+          eligiblePaidTotal = roundMoney(eligiblePaidTotal + split.tuitionBasisAmount);
           headOfficeAmount = roundMoney(headOfficeAmount + split.headOfficeAmount);
           zonalOfficeAmount = roundMoney(zonalOfficeAmount + split.zonalOfficeAmount);
           totalUpperStructureAmount = roundMoney(
             totalUpperStructureAmount + split.totalUpperStructureAmount
+          );
+          schoolRetainedFromTuition = roundMoney(
+            schoolRetainedFromTuition + split.schoolRetainedFromTuition
           );
           schoolRetainedAmount = roundMoney(schoolRetainedAmount + split.schoolRetainedAmount);
         } else {
@@ -425,6 +626,20 @@ export const buildUpperStructureReports = (
             excludedByStatus[eligibilityCategory] += 1;
             exclusionReasonAm = getEligibilityLabelAm(eligibilityCategory);
             exclusionReasonEn = getEligibilityLabelEn(eligibilityCategory);
+          } else if (basis.grossPaidAmount > 0 && basis.tuitionBasisAmount <= 0) {
+            // Paid registration/other fee only — 100% stays with the school, 0% upper split
+            excludedZeroPaid += 1;
+            grossCollectedTotal = roundMoney(grossCollectedTotal + basis.grossPaidAmount);
+            excludedRegistrationTotal = roundMoney(
+              excludedRegistrationTotal + basis.registrationFeeExcluded
+            );
+            excludedOtherFeesTotal = roundMoney(excludedOtherFeesTotal + basis.otherFeeExcluded);
+            excludedNonTuitionTotal = roundMoney(
+              excludedNonTuitionTotal + basis.excludedNonTuitionAmount
+            );
+            schoolRetainedAmount = roundMoney(schoolRetainedAmount + split.schoolRetainedAmount);
+            exclusionReasonAm = 'ምዝገባ/ሌላ ክፍያ ብቻ (100% ለት/ቤቱ)';
+            exclusionReasonEn = 'Registration/other fee only (100% school)';
           } else {
             excludedZeroPaid += 1;
             exclusionReasonAm = 'ክፍያ አልተፈጸመም (0 ብር)';
@@ -442,10 +657,16 @@ export const buildUpperStructureReports = (
           appliedZonalOfficePct: pctRule.zonalOfficePct,
           appliedTotalUpperPct: totalUpperPct,
           appliedSchoolRetainedPct: schoolRetainedPct,
-          paidAmount,
+          paidAmount: basis.grossPaidAmount,
+          registrationFeeExcluded: basis.registrationFeeExcluded,
+          otherFeeExcluded: basis.otherFeeExcluded,
+          excludedNonTuitionAmount: basis.excludedNonTuitionAmount,
+          tuitionBasisAmount: split.tuitionBasisAmount,
+          splitBasisSource: basis.source,
           headOfficeAmount: split.headOfficeAmount,
           zonalOfficeAmount: split.zonalOfficeAmount,
           totalUpperStructureAmount: split.totalUpperStructureAmount,
+          schoolRetainedFromTuition: split.schoolRetainedFromTuition,
           schoolRetainedAmount: split.schoolRetainedAmount
         });
       });
@@ -465,10 +686,15 @@ export const buildUpperStructureReports = (
         excludedStudents,
         excludedZeroPaid,
         excludedByStatus,
+        grossCollectedTotal,
+        excludedRegistrationTotal,
+        excludedOtherFeesTotal,
+        excludedNonTuitionTotal,
         eligiblePaidTotal,
         headOfficeAmount,
         zonalOfficeAmount,
         totalUpperStructureAmount,
+        schoolRetainedFromTuition,
         schoolRetainedAmount
       };
     };
@@ -486,11 +712,24 @@ export const buildUpperStructureReports = (
       totalStudents: diplomaRow.totalStudents + degreeRow.totalStudents,
       eligibleStudents: diplomaRow.eligibleStudents + degreeRow.eligibleStudents,
       excludedStudents: diplomaRow.excludedStudents + degreeRow.excludedStudents,
+      grossCollectedTotal: roundMoney(diplomaRow.grossCollectedTotal + degreeRow.grossCollectedTotal),
+      excludedRegistrationTotal: roundMoney(
+        diplomaRow.excludedRegistrationTotal + degreeRow.excludedRegistrationTotal
+      ),
+      excludedOtherFeesTotal: roundMoney(
+        diplomaRow.excludedOtherFeesTotal + degreeRow.excludedOtherFeesTotal
+      ),
+      excludedNonTuitionTotal: roundMoney(
+        diplomaRow.excludedNonTuitionTotal + degreeRow.excludedNonTuitionTotal
+      ),
       eligiblePaidTotal: roundMoney(diplomaRow.eligiblePaidTotal + degreeRow.eligiblePaidTotal),
       headOfficeAmount: roundMoney(diplomaRow.headOfficeAmount + degreeRow.headOfficeAmount),
       zonalOfficeAmount: roundMoney(diplomaRow.zonalOfficeAmount + degreeRow.zonalOfficeAmount),
       totalUpperStructureAmount: roundMoney(
         diplomaRow.totalUpperStructureAmount + degreeRow.totalUpperStructureAmount
+      ),
+      schoolRetainedFromTuition: roundMoney(
+        diplomaRow.schoolRetainedFromTuition + degreeRow.schoolRetainedFromTuition
       ),
       schoolRetainedAmount: roundMoney(
         diplomaRow.schoolRetainedAmount + degreeRow.schoolRetainedAmount
@@ -504,6 +743,18 @@ export const buildUpperStructureReports = (
     grandTotals.totalStudents += combinedRow.totalStudents;
     grandTotals.eligibleStudents += combinedRow.eligibleStudents;
     grandTotals.excludedStudents += combinedRow.excludedStudents;
+    grandTotals.grossCollectedTotal = roundMoney(
+      grandTotals.grossCollectedTotal + combinedRow.grossCollectedTotal
+    );
+    grandTotals.excludedRegistrationTotal = roundMoney(
+      grandTotals.excludedRegistrationTotal + combinedRow.excludedRegistrationTotal
+    );
+    grandTotals.excludedOtherFeesTotal = roundMoney(
+      grandTotals.excludedOtherFeesTotal + combinedRow.excludedOtherFeesTotal
+    );
+    grandTotals.excludedNonTuitionTotal = roundMoney(
+      grandTotals.excludedNonTuitionTotal + combinedRow.excludedNonTuitionTotal
+    );
     grandTotals.eligiblePaidTotal = roundMoney(
       grandTotals.eligiblePaidTotal + combinedRow.eligiblePaidTotal
     );
@@ -515,6 +766,9 @@ export const buildUpperStructureReports = (
     );
     grandTotals.totalUpperStructureAmount = roundMoney(
       grandTotals.totalUpperStructureAmount + combinedRow.totalUpperStructureAmount
+    );
+    grandTotals.schoolRetainedFromTuition = roundMoney(
+      grandTotals.schoolRetainedFromTuition + combinedRow.schoolRetainedFromTuition
     );
     grandTotals.schoolRetainedAmount = roundMoney(
       grandTotals.schoolRetainedAmount + combinedRow.schoolRetainedAmount
@@ -706,6 +960,11 @@ export const exportUpperStructureSplitJson = (
       exclude_statuses: ['SCHOOL_SPONSORED', 'FREE_SCHOLARSHIP', 'DROPOUT', 'WITHDRAWAL'],
       excluded_student_calculation_behavior: 'IGNORE_COMPLETELY'
     },
+    fee_basis_rules: {
+      include_fee_types: ['TUITION_ONLY'],
+      exclude_fee_types: ['REGISTRATION_FEE', 'BOOK_AND_EXAM_FEE', 'ALL_OTHER_INCOME'],
+      excluded_fees_beneficiary: 'SCHOOL_100_PERCENT'
+    },
     default_program_rules: {
       Diploma: {
         head_office_pct: config.defaultProgramRules.diploma.headOfficePct,
@@ -841,11 +1100,14 @@ export const exportUpperStructureSplitExcel = async (params: {
     'ጠቅላላ ተማሪ': c.totalStudents,
     'ከፋይ ተማሪ (Eligible)': c.eligibleStudents,
     'የተገለሉ (Sponsor/Dropout/Free)': c.excludedStudents,
-    'ከተማሪዎች የተሰበሰበ (ብር)': c.eligiblePaidTotal,
+    'ጠቅላላ የተሰበሰበ (ብር)': c.grossCollectedTotal,
+    'የተቀነሰ ምዝገባ (100% ት/ቤት)': c.excludedRegistrationTotal,
+    'መጽሐፍ/ፈተና/ሌላ (100% ት/ቤት)': c.excludedOtherFeesTotal,
+    'የትምህርት ክፍያ መሠረት (ለክፍፍል)': c.eligiblePaidTotal,
     [config.beneficiaries.headOfficeNameAm]: c.headOfficeAmount,
     [config.beneficiaries.zonalOfficeNameAm]: c.zonalOfficeAmount,
     'ጠቅላላ ለላይኛው መዋቅር (ብር)': c.totalUpperStructureAmount,
-    'ለት/ቤቱ የቀረ (ብር)': c.schoolRetainedAmount
+    'ለት/ቤቱ የቀረ (ጠቅላላ ብር)': c.schoolRetainedAmount
   }));
 
   const separateSheetRows = separateByProgram.map((r, idx) => ({
@@ -855,15 +1117,17 @@ export const exportUpperStructureSplitExcel = async (params: {
     'ፕሮግራም': r.program === 'degree' ? 'ድግሪ (Degree)' : 'ድፕሎማ (Diploma)',
     'ከፋይ ተማሪ': r.eligibleStudents,
     'የተገለሉ': r.excludedStudents,
-    'የተሰበሰበ (ብር)': r.eligiblePaidTotal,
+    'ጠቅላላ የተሰበሰበ (ብር)': r.grossCollectedTotal,
+    'ምዝገባ/ሌላ የተቀነሰ (100% ት/ቤት)': r.excludedNonTuitionTotal,
+    'የትምህርት ክፍያ መሠረት (ብር)': r.eligiblePaidTotal,
     'የዋናው ጽ/ቤት %': `${r.headOfficePct}%`,
     'የዋናው ጽ/ቤት መጠን (ብር)': r.headOfficeAmount,
     'የቀጠና %': `${r.zonalOfficePct}%`,
     'የቀጠና መጠን (ብር)': r.zonalOfficeAmount,
     'ጠቅላላ የላይኛው %': `${r.totalUpperStructurePct}%`,
     'ጠቅላላ የላይኛው (ብር)': r.totalUpperStructureAmount,
-    'ለት/ቤቱ %': `${r.schoolRetainedPct}%`,
-    'ለት/ቤቱ የቀረ (ብር)': r.schoolRetainedAmount
+    'ለት/ቤቱ % (ከትምህርት ክፍያ)': `${r.schoolRetainedPct}%`,
+    'ለት/ቤቱ የቀረ (ጠቅላላ ብር)': r.schoolRetainedAmount
   }));
 
   const studentSheetRows = studentAuditRows.map((a, idx) => ({
@@ -875,11 +1139,14 @@ export const exportUpperStructureSplitExcel = async (params: {
     'ፕሮግራም': a.student.program === 'degree' ? 'ድግሪ' : 'ድፕሎማ',
     'የብቁነት ሁኔታ': getEligibilityLabelAm(a.eligibilityCategory),
     'የተካተተ?': a.eligible ? 'አዎ' : 'ተገልሏል (0)',
-    'የተከፈለ (ብር)': a.paidAmount,
+    'ጠቅላላ የተከፈለ (ብር)': a.paidAmount,
+    'ምዝገባ (100% ት/ቤት)': a.registrationFeeExcluded,
+    'ሌላ/መጽሐፍ (100% ት/ቤት)': a.otherFeeExcluded,
+    'የትምህርት ክፍያ መሠረት (ብር)': a.tuitionBasisAmount,
     'ለዋናው ጽ/ቤት (ብር)': a.headOfficeAmount,
     'ለቀጠና (ብር)': a.zonalOfficeAmount,
     'ጠቅላላ የላይኛው (ብር)': a.totalUpperStructureAmount,
-    'ለት/ቤቱ የቀረ (ብር)': a.schoolRetainedAmount
+    'ለት/ቤቱ የቀረ (ጠቅላላ ብር)': a.schoolRetainedAmount
   }));
 
   XLSX.utils.book_append_sheet(
