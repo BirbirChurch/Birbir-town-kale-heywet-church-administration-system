@@ -28,6 +28,7 @@ export type AiSearchCategory =
   | 'bible_school'
   | 'bible_school_teacher'
   | 'bible_school_course'
+  | 'bible_school_grade'
   | 'bible_school_payment'
   | 'evangelism'
   | 'compassion'
@@ -989,6 +990,7 @@ export function buildScopedSearchIndex(
         const bsStudents = ws.bibleSchoolStudents || [];
         const bsTeachers = ws.bibleSchoolTeachers || [];
         const bsCourses = ws.bibleSchoolCourses || [];
+        const bsGrades = ws.bibleSchoolGrades || [];
         const bsFeeDecs = ws.bibleSchoolFeeDecisions || [];
         const bsTeacherPays = ws.bibleSchoolTeacherPayments || [];
         const bsPayForms = ws.bibleSchoolPaymentForms || [];
@@ -1005,7 +1007,7 @@ export function buildScopedSearchIndex(
           );
         });
         summaryLines.push(
-          `BibleSchool Totals: Students=${bsStudents.length}, Teachers=${bsTeachers.length}, Courses=${bsCourses.length}, FeeDecisions=${bsFeeDecs.length}, TeacherPayments=${bsTeacherPays.length}`
+          `BibleSchool Totals: Students=${bsStudents.length}, Teachers=${bsTeachers.length}, Courses=${bsCourses.length}, Grades=${bsGrades.length}, FeeDecisions=${bsFeeDecs.length}, TeacherPayments=${bsTeacherPays.length}`
         );
 
         bsTeachers.forEach((tc, idx) =>
@@ -1059,6 +1061,25 @@ export function buildScopedSearchIndex(
               title: cleanStr(`${c.courseCode ? `${c.courseCode} - ` : ''}${c.title}`, 120),
               subtitle: `${c.program === 'diploma' ? 'ድፕሎማ' : c.program === 'degree' ? 'ድግሪ' : 'ሁለቱም'} · ${c.creditHours || 0} ክሬዲት`,
               details: cleanStr(`ዓመት: ${c.academicYear || '-'} | ሰሚስተር: ${c.semester || '-'} | መምህር: ${c.instructorName || '-'} | ሁኔታ: ${c.status || '-'}`, 200),
+              unitId: 'bible_school',
+              navTarget: { kind: 'unit', unitId: 'bible_school' }
+            })
+          )
+        );
+
+        bsGrades.forEach((gr, idx) =>
+          records.push(
+            makeRecord({
+              id: `bsg_${gr.id || idx}`,
+              category: 'bible_school_grade',
+              categoryLabelAm: 'የተማሪ ውጤት',
+              categoryLabelEn: 'Student Grade',
+              title: cleanStr(`${gr.studentName} — ${gr.courseTitle}: ${gr.totalScore} (${gr.letterGrade})`, 130),
+              subtitle: `${gr.program === 'diploma' ? 'ድፕሎማ' : 'ድግሪ'} · ${cleanStr(gr.yearLevel || '', 24)} · ${gr.academicYear} ${gr.semester} · ${gr.status}`,
+              details: cleanStr(
+                `መለያ: ${gr.studentCode || '-'} | ኮርስ ኮድ: ${gr.courseCode || '-'} | መምህር: ${gr.instructorName || '-'} | GP: ${gr.gradePoint ?? '-'} | ማስታወሻ: ${gr.remarks || '-'}`,
+                220
+              ),
               unitId: 'bible_school',
               navTarget: { kind: 'unit', unitId: 'bible_school' }
             })
@@ -1642,6 +1663,7 @@ const FULL_LIST_TRIGGER_TERMS = [
 const CATEGORY_INTENT_RULES: Array<{ terms: string[]; categories: AiSearchCategory[] }> = [
   { terms: ['መምህራን', 'መምህር', 'አስተማሪ', 'አስተማሪዎች', 'teacher', 'teachers', 'instructor', 'instructors'], categories: ['bible_school_teacher', 'teacher'] },
   { terms: ['ኮርስ', 'ኮርሶች', 'ትምህርት', 'course', 'courses'], categories: ['bible_school_course'] },
+  { terms: ['ውጤት', 'ውጤቶች', 'ግሬድ', 'ነጥብ', 'grade', 'grades', 'score', 'scores', 'gpa', 'transcript'], categories: ['bible_school_grade'] },
   { terms: ['ተማሪ', 'ተማሪዎች', 'student', 'students'], categories: ['bible_school', 'student'] },
   { terms: ['መመዝገቢያ', 'ላይኛው', 'መዋቅር', 'ክፍፍል', 'የክፍያ ውሳኔ', 'ቫውቸር', 'tuition', 'split', 'fee decision', 'voucher'], categories: ['bible_school_payment', 'bible_school'] },
   { terms: ['ገቢ', 'ወጪ', 'ፋይናንስ', 'ብር', 'ክፍያ', 'ሂሳብ', 'በጀት', 'income', 'expense', 'finance', 'birr', 'payment', 'salary', 'payroll', 'ደመወዝ'], categories: ['finance', 'bible_school_payment', 'evangelism', 'hr'] },
@@ -1697,6 +1719,11 @@ function detectCategoriesInQuery(normQuery: string, detectedUnits: OrgUnitId[]):
   // "የመጽሐፍ ቅዱስ ትምህርት ቤት ኮርሶች" -> ONLY bible_school_course!
   if (detectedUnits.includes('bible_school') && cats.has('bible_school_course')) {
     cats.delete('bible_school');
+  }
+  // "የተማሪዎች ውጤት" / "grade" -> focus on bible_school_grade!
+  if (cats.has('bible_school_grade')) {
+    cats.delete('bible_school');
+    cats.delete('student');
   }
   return Array.from(cats);
 }

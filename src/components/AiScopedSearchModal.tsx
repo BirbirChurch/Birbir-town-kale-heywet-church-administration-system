@@ -25,7 +25,8 @@ import {
   Package,
   RotateCcw,
   Copy,
-  Check
+  Check,
+  Award
 } from 'lucide-react';
 import { AppData, OrgUnitId, Role, Teacher } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -69,6 +70,7 @@ const CATEGORY_ICON: Record<AiSearchCategory, React.FC<{ className?: string }>> 
   bible_school: BookOpen,
   bible_school_teacher: GraduationCap,
   bible_school_course: BookOpen,
+  bible_school_grade: Award,
   bible_school_payment: Wallet,
   evangelism: Sparkles,
   compassion: HeartHandshake,
@@ -93,6 +95,7 @@ const CATEGORY_BADGE_STYLE: Record<AiSearchCategory, string> = {
   bible_school: 'bg-violet-50 text-violet-800 border-violet-200',
   bible_school_teacher: 'bg-indigo-50 text-indigo-900 border-indigo-300',
   bible_school_course: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
+  bible_school_grade: 'bg-amber-50 text-amber-900 border-amber-300',
   bible_school_payment: 'bg-emerald-50 text-emerald-900 border-emerald-200',
   evangelism: 'bg-rose-50 text-rose-800 border-rose-200',
   compassion: 'bg-rose-50 text-rose-700 border-rose-200',

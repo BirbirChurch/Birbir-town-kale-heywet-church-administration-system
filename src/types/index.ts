@@ -873,6 +873,38 @@ export interface BibleSchoolCourseRecord {
   updatedAt?: string;
 }
 
+export interface BibleSchoolStudentGradeRecord {
+  id: number;
+  studentId?: number;
+  studentCode?: string;
+  studentName: string;
+  gender?: 'ወ' | 'ሴ' | string;
+  program: BibleSchoolProgram;
+  yearLevel: string;
+  academicYear: string;
+  semester: BibleSchoolSemesterKey;
+  studyMode?: string;
+  courseId?: number;
+  courseCode?: string;
+  courseTitle: string;
+  creditHours?: number;
+  instructorName?: string;
+  continuousAssessment?: number;
+  midExam?: number;
+  assignmentScore?: number;
+  attendanceScore?: number;
+  finalExam?: number;
+  totalScore: number;
+  letterGrade: string;
+  gradePoint?: number;
+  status: 'አልፏል' | 'ወድቋል' | 'ያልተሟላ' | 'በሂደት ላይ' | string;
+  remarks?: string;
+  importedBatchLabel?: string;
+  sourceFileName?: string;
+  recordedAt?: string;
+  updatedAt?: string;
+}
+
 export type BibleSchoolTeacherPayBasis = 'per_course' | 'per_credit';
 
 export interface BibleSchoolTeacherCourseRateConfig {
@@ -1111,6 +1143,7 @@ export interface DepartmentWorkspaceData {
   bibleSchoolFeeDecisions?: BibleSchoolSemesterFeeDecision[];
   bibleSchoolTeachers?: BibleSchoolTeacherRecord[];
   bibleSchoolCourses?: BibleSchoolCourseRecord[];
+  bibleSchoolGrades?: BibleSchoolStudentGradeRecord[];
   bibleSchoolTeacherRates?: BibleSchoolTeacherCourseRateConfig;
   bibleSchoolTeacherPayments?: BibleSchoolTeacherCoursePaymentRecord[];
   bibleSchoolPaymentForms?: BibleSchoolPaymentFormRecord[];

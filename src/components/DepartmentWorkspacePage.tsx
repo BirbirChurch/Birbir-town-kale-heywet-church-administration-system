@@ -216,6 +216,9 @@ const ExecutiveConsolidatedReportPanel = lazyWithRetry(() =>
 const BibleSchoolWorkspacePanel = lazyWithRetry(() =>
   import('./BibleSchoolWorkspacePanel').then((m) => ({ default: m.BibleSchoolWorkspacePanel }))
 );
+const BibleSchoolGradesPanel = lazyWithRetry(() =>
+  import('./BibleSchoolGradesPanel').then((m) => ({ default: m.BibleSchoolGradesPanel }))
+);
 const CommunityEmailTelegramPanel = lazyWithRetry(() =>
   import('./CommunityEmailTelegramPanel').then((m) => ({
     default: m.CommunityEmailTelegramPanel
@@ -383,6 +386,7 @@ type SubTabId =
   | 'bible_fee_decisions'
   | 'bible_teachers'
   | 'bible_courses'
+  | 'bible_grades'
   | 'bible_teacher_payments'
   | 'bible_payment_form'
   | 'bible_upper_split'
@@ -743,6 +747,7 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
         { value: 'bible_fee_decisions', labelAm: 'የሰሚስተሩ ክፍያ ውሳኔ', labelEn: 'Semester Fee Decisions' },
         { value: 'bible_teachers', labelAm: 'የትምህርት ቤት መምህራን ፕሮፋይል', labelEn: 'Bible School Teachers Profile' },
         { value: 'bible_courses', labelAm: 'የትምህርት ዓይነቶች (Courses)', labelEn: 'Courses & Subjects' },
+        { value: 'bible_grades', labelAm: 'የተማሪዎች ውጤት ማስቀመጫ (JSON)', labelEn: 'Student Grades & JSON Hub' },
         { value: 'bible_teacher_payments', labelAm: 'የመምህራን ኮርስ ክፍያ (ድግሪ/ድፕሎማ)', labelEn: 'Teacher Course Payments' },
         { value: 'bible_payment_form', labelAm: 'የክፍያ እና የወጪ ማዘዣ ቅጽ', labelEn: 'Payment & Expense Order Form' },
         { value: 'bible_upper_split', labelAm: 'የላይኛው መዋቅር ክፍፍል (%)', labelEn: 'Upper Split (%)' }
@@ -1826,6 +1831,33 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
         ];
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bsCourseRows), 'የትምህርት_ዓይነቶች');
       }
+      if ((ws.bibleSchoolGrades || []).length > 0) {
+        const bsGradeRows = [
+          [`የመጽሐፍ ቅዱስ ትምህርት ቤት — የተማሪዎች ውጤቶች (${currentYear} ዓ/ም)`],
+          [],
+          ['ተ.ቁ', 'መለያ ቁጥር', 'የተማሪ ስም', 'ጾታ', 'ፕሮግራም', 'ዓ/ም', 'ሰሚስተር', 'ደረጃ', 'ኮርስ ኮድ', 'የኮርስ ስም', 'ክሬዲት', 'መምህር', 'ጠቅላላ (100)', 'ፊደል', 'GP', 'ሁኔታ', 'ማስታወሻ'],
+          ...(ws.bibleSchoolGrades || []).map((gr, idx) => [
+            idx + 1,
+            gr.studentCode || '-',
+            gr.studentName,
+            gr.gender || '-',
+            gr.program === 'diploma' ? 'ድፕሎማ (Diploma)' : 'ድግሪ (Degree)',
+            gr.academicYear,
+            gr.semester === 'sem1' ? '1ኛ ሰሚስተር' : gr.semester === 'sem2' ? '2ኛ ሰሚስተር' : 'ክረምት / ልዩ',
+            gr.yearLevel,
+            gr.courseCode || '-',
+            gr.courseTitle,
+            gr.creditHours ?? 3,
+            gr.instructorName || '-',
+            gr.totalScore,
+            gr.letterGrade,
+            gr.gradePoint ?? 0,
+            gr.status,
+            gr.remarks || '-'
+          ])
+        ];
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bsGradeRows), 'የተማሪዎች_ውጤቶች');
+      }
       if ((ws.bibleSchoolTeacherPayments || []).length > 0) {
         const bsPayRows = [
           [`የመጽሐፍ ቅዱስ ትምህርት ቤት — የመምህራን ኮርስ ክፍያ (${currentYear} ዓ/ም)`],
@@ -2353,6 +2385,14 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
               `Courses (${(ws.bibleSchoolCourses || []).length})`
             ),
             icon: BookOpen
+          },
+          {
+            id: 'bible_grades' as SubTabId,
+            label: t(
+              `የተማሪዎች ውጤት (${(ws.bibleSchoolGrades || []).length})`,
+              `Student Grades (${(ws.bibleSchoolGrades || []).length})`
+            ),
+            icon: Award
           },
           {
             id: 'bible_teacher_payments' as SubTabId,
@@ -5295,6 +5335,33 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
             }}
           />
         )}
+
+      {/* Sub-view: Bible School Student Grades & JSON Receiver Hub */}
+      {unitId === 'bible_school' && activeSubTab === 'bible_grades' && (
+        <LazyErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                የተማሪዎች ውጤት ማስቀመጫ በመጫን ላይ...
+              </div>
+            }
+          >
+            <BibleSchoolGradesPanel
+              currentYear={currentYear}
+              grades={ws.bibleSchoolGrades || []}
+              students={ws.bibleSchoolStudents || []}
+              courses={ws.bibleSchoolCourses || []}
+              compactTables={Boolean(resolvedSettings.compactTables)}
+              onSaveGrades={(next) =>
+                onUpdateDepartmentData('bible_school', (prev) => ({
+                  ...prev,
+                  bibleSchoolGrades: next
+                }))
+              }
+            />
+          </Suspense>
+        </LazyErrorBoundary>
+      )}
 
       {/* Sub-view: Embedded Email & Telegram Bot Hub (General Assembly, Elders Council, Spiritual Council, Admin & Finance) */}
       {activeSubTab === 'community_hub' &&

@@ -469,6 +469,12 @@ export const sanitizeAndDeduplicateAppData = (data: AppData): AppData => {
             return checkedId !== bc?.id ? { ...bc, id: checkedId } : bc;
           })
         : undefined,
+      bibleSchoolGrades: Array.isArray(ws.bibleSchoolGrades)
+        ? ws.bibleSchoolGrades.map((bg) => {
+            const checkedId = ensureUniqueId(bg?.id);
+            return checkedId !== bg?.id ? { ...bg, id: checkedId } : bg;
+          })
+        : undefined,
       bibleSchoolTeacherRates:
         ws.bibleSchoolTeacherRates && typeof ws.bibleSchoolTeacherRates === 'object'
           ? ws.bibleSchoolTeacherRates
