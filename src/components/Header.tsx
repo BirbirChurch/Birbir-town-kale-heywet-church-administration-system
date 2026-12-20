@@ -15,7 +15,8 @@ import {
   FileText,
   Target,
   ArrowUpRight,
-  MousePointerClick
+  MousePointerClick,
+  Sparkles
 } from 'lucide-react';
 import { OrgUnitId, Role } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -42,6 +43,7 @@ interface HeaderProps {
   seenNotificationIds?: Set<string>;
   onNotificationClick?: (item: AppNotificationItem) => void;
   onMarkAllNotificationsRead?: () => void;
+  onOpenAiSearch?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -58,7 +60,8 @@ export const Header: React.FC<HeaderProps> = ({
   notifications = [],
   seenNotificationIds = new Set(),
   onNotificationClick,
-  onMarkAllNotificationsRead
+  onMarkAllNotificationsRead,
+  onOpenAiSearch
 }) => {
   const { lang, setLang, t, unitName, chapelLabel } = useLanguage();
   const { enabled: hoverReaderEnabled, toggleEnabled: toggleHoverReader } = useHoverInfoReader();
@@ -280,6 +283,42 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             <PWAInstallButton variant="header" />
+
+            {/* AI Smart Finder (Full System for Admin, Strictly Scoped for Other Roles) */}
+            {currentUserRole && onOpenAiSearch && (
+              <button
+                type="button"
+                onClick={onOpenAiSearch}
+                data-hover-info={
+                  currentUserRole === 'admin'
+                    ? t(
+                        'በመላው ሲስተም ውስጥ ያለውን ማንኛውንም መረጃ በAI በፍጥነት ይፈልጉ (Ctrl+K)',
+                        'Search all church system data using AI (Ctrl+K)'
+                      )
+                    : t(
+                        'ለእርስዎ በተፈቀደው መጠን ውስጥ ያለውን መረጃ ብቻ በAI ይፈልጉ (Ctrl+K)',
+                        'Search only data inside your allowed scope using AI (Ctrl+K)'
+                      )
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0 border shadow-sm ${
+                  currentUserRole === 'admin'
+                    ? 'bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 border-amber-200'
+                    : 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-400/70'
+                }`}
+                title={
+                  currentUserRole === 'admin'
+                    ? t('ሙሉ የAI መረጃ ፈልጎ ማግኛ (Ctrl+K)', 'Full AI Smart Finder (Ctrl+K)')
+                    : t('የተፈቀደ AI መረጃ ፈልጎ ማግኛ (Ctrl+K)', 'Scoped AI Smart Finder (Ctrl+K)')
+                }
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {currentUserRole === 'admin'
+                    ? t('AI ፈልግ (ሁሉም)', 'AI Search All')
+                    : t('AI ፈልግ', 'AI Finder')}
+                </span>
+              </button>
+            )}
 
             {/* Global New-Message Notification Bell Center */}
             {currentUserRole && (

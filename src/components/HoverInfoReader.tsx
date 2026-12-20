@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState
 } from 'react';
@@ -26,8 +27,6 @@ export const useHoverInfoReader = () => useContext(HoverInfoContext);
 const STORAGE_KEY = 'church_hover_info_reader_enabled';
 
 interface ActiveTooltipData {
-  x: number;
-  y: number;
   title: string;
   detail?: string;
   contextBadge?: string;
@@ -49,8 +48,9 @@ const INTERACTIVE_SELECTOR = [
   '[data-kpi]'
 ].join(',');
 
+// Use textContent instead of innerText to avoid synchronous browser layout reflow on hover.
 function extractReadableText(el: HTMLElement): string {
-  const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
   if (txt.length > 220) {
     return `${txt.slice(0, 217)}…`;
   }
@@ -63,10 +63,10 @@ function getTableColumnHeader(td: HTMLElement): string | undefined {
   const table = cell.closest('table');
   if (!table) return undefined;
   const idx = cell.cellIndex;
-  const thList = table.querySelectorAll('thead tr:first-child th');
-  const th = thList[idx] as HTMLElement | undefined;
+  const headerRow = table.tHead?.rows?.[0];
+  const th = headerRow?.cells?.[idx] as HTMLElement | undefined;
   if (!th) return undefined;
-  const headerText = (th.innerText || th.textContent || '').replace(/\s+/g, ' ').trim();
+  const headerText = (th.textContent || '').replace(/\s+/g, ' ').trim();
   return headerText || undefined;
 }
 
@@ -79,20 +79,16 @@ function inspectElementForHoverInfo(
   const hostEl = rawTarget.closest(INTERACTIVE_SELECTOR) as HTMLElement | null;
   if (!hostEl) return null;
 
-  // 1. Explicit data-hover-info
   const explicitInfo = hostEl.getAttribute('data-hover-info')?.trim();
-  // 2. Native title (or stashed original title)
   const nativeTitle = (
     hostEl.getAttribute('data-hover-orig-title') ||
     hostEl.getAttribute('title') ||
     ''
   ).trim();
-  // 3. aria-label
   const ariaLabel = hostEl.getAttribute('aria-label')?.trim() || '';
 
   const tag = hostEl.tagName.toLowerCase();
 
-  // Table cell inspection: show Column Header + Cell Text (plus any button info inside)
   if (tag === 'td') {
     const colHeader = getTableColumnHeader(hostEl);
     const cellText = extractReadableText(hostEl);
@@ -125,7 +121,7 @@ function inspectElementForHoverInfo(
       (inputEl.id
         ? document.querySelector(`label[for="${CSS.escape(inputEl.id)}"]`)?.textContent?.trim()
         : undefined) ||
-      hostEl.closest('div')?.querySelector('label')?.textContent?.replace(/\s+/g, ' ').trim();
+      hostEl.parentElement?.querySelector('label')?.textContent?.replace(/\s+/g, ' ').trim();
 
     let currentVal = '';
     if (tag === 'select') {
@@ -156,7 +152,6 @@ function inspectElementForHoverInfo(
     };
   }
 
-  // Interactive button / link / tab / card with explicit hover info or text
   const primaryText = extractReadableText(hostEl);
   const title = primaryText || ariaLabel || nativeTitle || explicitInfo || '';
   if (!title) return null;
@@ -170,14 +165,12 @@ function inspectElementForHoverInfo(
       ? ariaLabel
       : undefined;
 
-  // Check if host or an immediate child is visually truncated
-  const isTruncated =
-    hostEl.scrollWidth > hostEl.clientWidth + 2 ||
-    Boolean(hostEl.querySelector('.truncate, .line-clamp-1, .line-clamp-2'));
-
-  // Only show generic buttons/divs if they have useful detail, are truncated, or have readable label >= 2 chars
   const hasMeaningfulPayload = Boolean(
-    explicitInfo || nativeTitle || ariaLabel || isTruncated || hostEl.matches('button,a,[role="tab"],[data-kpi]')
+    explicitInfo ||
+      nativeTitle ||
+      ariaLabel ||
+      hostEl.matches('button,a,[role="tab"],[data-kpi]') ||
+      Boolean(hostEl.querySelector('.truncate, .line-clamp-1, .line-clamp-2'))
   );
   if (!hasMeaningfulPayload) return null;
 
@@ -189,39 +182,45 @@ function inspectElementForHoverInfo(
   };
 }
 
-export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = ({
-  children
-}) => {
+/**
+ * Isolated tooltip overlay component so hover/mousemove events NEVER re-render
+ * HoverInfoReaderProvider or any of its children. Position updates run directly
+ * on GPU-composited transform: translate3d(...) via ref.
+ */
+const HoverTooltipOverlay: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   const { t } = useLanguage();
-  const [enabled, setEnabledState] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved === null ? true : saved === 'true';
-    } catch {
-      return true;
-    }
-  });
-
   const [tooltip, setTooltip] = useState<ActiveTooltipData | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const lastHostRef = useRef<HTMLElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const hasDetailRef = useRef(false);
 
-  const setEnabled = useCallback((next: boolean) => {
-    setEnabledState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, String(next));
-    } catch {
-      // ignore storage quota errors
+  const applyPosition = useCallback((x: number, y: number) => {
+    const el = cardRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const maxW = 320;
+    const estH = hasDetailRef.current ? 96 : 58;
+    const offset = 16;
+    let left = x + offset;
+    let top = y + offset;
+
+    if (left + maxW > window.innerWidth - 12) {
+      left = Math.max(12, x - maxW - 12);
     }
-    if (!next) {
-      setTooltip(null);
+    if (top + estH > window.innerHeight - 12) {
+      top = Math.max(12, y - estH - 12);
     }
+    el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
   }, []);
 
-  const toggleEnabled = useCallback(() => {
-    setEnabled(!enabled);
-  }, [enabled, setEnabled]);
+  useEffect(() => {
+    if (tooltip) {
+      hasDetailRef.current = Boolean(tooltip.detail);
+      applyPosition(pointerPosRef.current.x, pointerPosRef.current.y);
+    }
+  }, [tooltip, applyPosition]);
 
   useEffect(() => {
     if (!enabled) {
@@ -232,6 +231,10 @@ export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = 
           lastHostRef.current.removeAttribute('data-hover-orig-title');
         }
         lastHostRef.current = null;
+      }
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
       }
       setTooltip(null);
       return;
@@ -254,63 +257,71 @@ export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = 
       }
     };
 
+    const clearHoverTimer = () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+    };
+
     const handleMouseOver = (e: MouseEvent) => {
       pointerPosRef.current = { x: e.clientX, y: e.clientY };
-      const info = inspectElementForHoverInfo(e.target);
-
-      if (lastHostRef.current && lastHostRef.current !== info?.hostEl) {
-        restoreStashedTitle(lastHostRef.current);
-      }
-
-      if (!info) {
-        lastHostRef.current = null;
-        setTooltip(null);
+      const target = e.target;
+      // Fast-path: ignore mouseover bubbling inside the currently hovered element
+      if (lastHostRef.current && target instanceof Node && lastHostRef.current.contains(target)) {
         return;
       }
 
-      stashNativeTitle(info.hostEl);
-      lastHostRef.current = info.hostEl;
+      clearHoverTimer();
+      restoreStashedTitle(lastHostRef.current);
+      lastHostRef.current = null;
 
-      setTooltip({
-        x: e.clientX,
-        y: e.clientY,
-        title: info.title,
-        detail: info.detail,
-        contextBadge: info.contextBadge
-      });
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        const info = inspectElementForHoverInfo(target);
+        if (!info) {
+          setTooltip((prev) => (prev ? null : prev));
+          return;
+        }
+        stashNativeTitle(info.hostEl);
+        lastHostRef.current = info.hostEl;
+        hasDetailRef.current = Boolean(info.detail);
+        setTooltip({
+          title: info.title,
+          detail: info.detail,
+          contextBadge: info.contextBadge
+        });
+      }, 75);
     };
 
     const handleMouseMove = (e: MouseEvent) => {
       pointerPosRef.current = { x: e.clientX, y: e.clientY };
-      if (!lastHostRef.current) return;
+      if (!cardRef.current || !lastHostRef.current) return;
       if (rafRef.current !== null) return;
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = null;
-        setTooltip((prev) =>
-          prev
-            ? {
-                ...prev,
-                x: pointerPosRef.current.x,
-                y: pointerPosRef.current.y
-              }
-            : null
-        );
+        applyPosition(pointerPosRef.current.x, pointerPosRef.current.y);
       });
     };
 
     const handleMouseLeaveWindow = () => {
+      clearHoverTimer();
       restoreStashedTitle(lastHostRef.current);
       lastHostRef.current = null;
-      setTooltip(null);
+      setTooltip((prev) => (prev ? null : prev));
     };
 
     const handleFocusIn = (e: FocusEvent) => {
+      clearHoverTimer();
       const info = inspectElementForHoverInfo(e.target);
       if (!info) return;
       const rect = info.hostEl.getBoundingClientRect();
-      setTooltip({
+      pointerPosRef.current = {
         x: Math.min(rect.left + 12, window.innerWidth - 280),
-        y: Math.min(rect.bottom + 8, window.innerHeight - 90),
+        y: Math.min(rect.bottom + 8, window.innerHeight - 90)
+      };
+      hasDetailRef.current = Boolean(info.detail);
+      setTooltip({
         title: info.title,
         detail: info.detail,
         contextBadge: info.contextBadge
@@ -318,15 +329,16 @@ export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = 
     };
 
     const handleHide = () => {
-      setTooltip(null);
+      clearHoverTimer();
+      setTooltip((prev) => (prev ? null : prev));
     };
 
-    document.addEventListener('mouseover', handleMouseOver, true);
-    document.addEventListener('mousemove', handleMouseMove, true);
-    document.addEventListener('mouseleave', handleMouseLeaveWindow);
-    document.addEventListener('focusin', handleFocusIn, true);
-    document.addEventListener('scroll', handleHide, true);
-    document.addEventListener('mousedown', handleHide, true);
+    document.addEventListener('mouseover', handleMouseOver, { capture: true, passive: true });
+    document.addEventListener('mousemove', handleMouseMove, { capture: true, passive: true });
+    document.addEventListener('mouseleave', handleMouseLeaveWindow, { passive: true });
+    document.addEventListener('focusin', handleFocusIn, { capture: true, passive: true });
+    document.addEventListener('scroll', handleHide, { capture: true, passive: true });
+    document.addEventListener('mousedown', handleHide, { capture: true, passive: true });
 
     return () => {
       document.removeEventListener('mouseover', handleMouseOver, true);
@@ -335,63 +347,84 @@ export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = 
       document.removeEventListener('focusin', handleFocusIn, true);
       document.removeEventListener('scroll', handleHide, true);
       document.removeEventListener('mousedown', handleHide, true);
+      clearHoverTimer();
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
       restoreStashedTitle(lastHostRef.current);
       lastHostRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, applyPosition]);
 
-  // Smart viewport clamping for floating reader card
-  const computeStyle = (): React.CSSProperties => {
-    if (!tooltip || typeof window === 'undefined') return { display: 'none' };
-    const maxW = 320;
-    const estH = tooltip.detail ? 96 : 58;
-    const offset = 16;
-    let left = tooltip.x + offset;
-    let top = tooltip.y + offset;
-
-    if (left + maxW > window.innerWidth - 12) {
-      left = Math.max(12, tooltip.x - maxW - 12);
-    }
-    if (top + estH > window.innerHeight - 12) {
-      top = Math.max(12, tooltip.y - estH - 12);
-    }
-    return {
-      left: `${Math.round(left)}px`,
-      top: `${Math.round(top)}px`
-    };
-  };
+  if (!enabled || !tooltip) return null;
 
   return (
-    <HoverInfoContext.Provider value={{ enabled, setEnabled, toggleEnabled }}>
-      {children}
-      {enabled && tooltip && (
-        <div
-          aria-hidden="true"
-          data-hover-reader-ignore="true"
-          style={computeStyle()}
-          className="fixed z-[9999] max-w-[320px] pointer-events-none select-none print:hidden"
-        >
-          <div className="rounded-xl bg-slate-950/95 text-white border border-slate-700/90 shadow-lg px-3 py-2 text-xs space-y-1">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-300">
-              <Info className="w-3 h-3 shrink-0" />
-              <span className="truncate">
-                {tooltip.contextBadge || t('የመረጃ አንባቢ', 'Info Reader')}
-              </span>
-            </div>
-            <div className="font-bold text-white leading-snug break-words">
-              {tooltip.title}
-            </div>
-            {tooltip.detail && (
-              <div className="text-[11px] text-slate-300 leading-snug break-words pt-0.5 border-t border-slate-800">
-                {tooltip.detail}
-              </div>
-            )}
-          </div>
+    <div
+      ref={cardRef}
+      aria-hidden="true"
+      data-hover-reader-ignore="true"
+      className="fixed top-0 left-0 z-[9999] max-w-[320px] pointer-events-none select-none will-change-transform print:hidden"
+    >
+      <div className="rounded-xl bg-slate-950/95 text-white border border-slate-700/90 shadow-lg px-3 py-2 text-xs space-y-1">
+        <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-300">
+          <Info className="w-3 h-3 shrink-0" />
+          <span className="truncate">
+            {tooltip.contextBadge || t('የመረጃ አንባቢ', 'Info Reader')}
+          </span>
         </div>
-      )}
+        <div className="font-bold text-white leading-snug break-words">{tooltip.title}</div>
+        {tooltip.detail && (
+          <div className="text-[11px] text-slate-300 leading-snug break-words pt-0.5 border-t border-slate-800">
+            {tooltip.detail}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const HoverInfoReaderProvider: React.FC<{ children: React.ReactNode }> = ({
+  children
+}) => {
+  const [enabled, setEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const setEnabled = useCallback((next: boolean) => {
+    setEnabledState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const toggleEnabled = useCallback(() => {
+    setEnabledState((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const ctxValue = useMemo<HoverInfoContextValue>(
+    () => ({ enabled, setEnabled, toggleEnabled }),
+    [enabled, setEnabled, toggleEnabled]
+  );
+
+  return (
+    <HoverInfoContext.Provider value={ctxValue}>
+      {children}
+      <HoverTooltipOverlay enabled={enabled} />
     </HoverInfoContext.Provider>
   );
 };

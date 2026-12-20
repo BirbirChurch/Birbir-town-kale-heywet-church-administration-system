@@ -382,6 +382,62 @@ export const loadStoredLocalData = (): AppData => {
   return INITIAL_APP_DATA;
 };
 
+const _serializedAppDataCache = new WeakMap<
+  AppData,
+  { json: string; fingerprint: string; savedLocal: boolean }
+>();
+let lastSavedLocalDataRef: AppData | null = null;
+let lastSyncedDataRef: AppData | null = null;
+
+const LOCAL_STORAGE_MAX_FULL_CHARS = 3_500_000;
+
+const fastSampleFingerprint = (str: string): string => {
+  const len = str.length;
+  let h1 = 0x811c9dc5 ^ len;
+  let h2 = 0x9e3779b9 ^ len;
+  if (len <= 120_000) {
+    for (let i = 0; i < len; i++) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch + i;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+  } else {
+    // O(1) sampled fingerprint for multi-megabyte payloads so the main thread never stalls
+    const edge = 1024;
+    for (let i = 0; i < edge; i++) {
+      const c1 = str.charCodeAt(i);
+      const c2 = str.charCodeAt(len - 1 - i);
+      h1 = Math.imul(h1 ^ c1, 0x01000193);
+      h2 = Math.imul(h2 ^ c2, 0x85ebca6b);
+    }
+    const samples = 2048;
+    const step = Math.max(1, Math.floor((len - edge * 2) / samples));
+    for (let i = edge; i < len - edge; i += step) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+    }
+  }
+  return `${len}:${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+};
+
+const getOrSerializeAppData = (
+  data: AppData
+): { json: string; fingerprint: string; savedLocal: boolean } => {
+  const cached = _serializedAppDataCache.get(data);
+  if (cached) return cached;
+  const json = JSON.stringify(data);
+  const entry = {
+    json,
+    fingerprint: fastSampleFingerprint(json),
+    savedLocal: false
+  };
+  _serializedAppDataCache.set(data, entry);
+  return entry;
+};
+
 export const saveToLocalStorage = (
   data: AppData,
   options?: { skipSanitize?: boolean; fromRemote?: boolean; remoteTimestamp?: number; skipDirtyMark?: boolean }
@@ -395,9 +451,26 @@ export const saveToLocalStorage = (
       ? getLocalMutationTs() || Date.now()
       : markLocalDataDirty();
 
+    const cacheEntry = getOrSerializeAppData(sanitized);
+    if (lastSavedLocalDataRef === sanitized && cacheEntry.savedLocal && !options?.fromRemote) {
+      return;
+    }
+
     void writeAppSnapshotToIdb(sanitized, savedAt);
 
-    const jsonStr = JSON.stringify(sanitized);
+    const jsonStr = cacheEntry.json;
+    if (jsonStr.length > LOCAL_STORAGE_MAX_FULL_CHARS) {
+      try {
+        const compactFallback = JSON.stringify(buildCompactLocalStorageFallback(sanitized));
+        localStorage.setItem(LOCAL_STORAGE_KEY, compactFallback);
+      } catch {
+        // Full snapshot is safely stored in IndexedDB
+      }
+      cacheEntry.savedLocal = true;
+      lastSavedLocalDataRef = sanitized;
+      return;
+    }
+
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, jsonStr);
     } catch {
@@ -419,6 +492,8 @@ export const saveToLocalStorage = (
         }
       }
     }
+    cacheEntry.savedLocal = true;
+    lastSavedLocalDataRef = sanitized;
   } catch (e) {
     console.error('Error saving to localStorage', e);
   }
@@ -1085,7 +1160,9 @@ export const resetAppwriteRuntimeConfig = (): AppwriteProjectProfile => {
 
 const executeSingleFirestoreSync = async (data: AppData): Promise<boolean> => {
   const syncStartMutationTs = getLocalMutationTs();
-  saveToLocalStorage(data, { skipSanitize: true, skipDirtyMark: true });
+  if (lastSavedLocalDataRef !== data) {
+    saveToLocalStorage(data, { skipSanitize: true, skipDirtyMark: true });
+  }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     currentDiagnostic = {
@@ -1098,9 +1175,10 @@ const executeSingleFirestoreSync = async (data: AppData): Promise<boolean> => {
     return false;
   }
 
-  const fingerprint = fastHashString(JSON.stringify({ ...data, _syncMeta: undefined }));
+  const cached = getOrSerializeAppData(data);
+  const fingerprint = cached.fingerprint;
   if (
-    fingerprint === lastCompletedSyncFingerprint &&
+    (lastSyncedDataRef === data || fingerprint === lastCompletedSyncFingerprint) &&
     currentDiagnostic.status === 'connected' &&
     !hasUnsyncedLocalChanges()
   ) {
@@ -1125,6 +1203,7 @@ const executeSingleFirestoreSync = async (data: AppData): Promise<boolean> => {
   try {
     await writeAppDataToFirestore(payload);
     permissionDeniedPaused = false;
+    lastSyncedDataRef = data;
     lastCompletedSyncFingerprint = fingerprint;
     if (!queuedSyncData && getLocalMutationTs() <= syncStartMutationTs) {
       markCloudSynced(Math.max(syncTimestamp, syncStartMutationTs));
@@ -1168,7 +1247,9 @@ export const syncAppDataToAppwrite = async (data: AppData, force = false): Promi
   if (force) {
     permissionDeniedPaused = false;
   }
-  saveToLocalStorage(data, { skipSanitize: true, skipDirtyMark: true });
+  if (lastSavedLocalDataRef !== data) {
+    saveToLocalStorage(data, { skipSanitize: true, skipDirtyMark: true });
+  }
 
   if (activeSyncPromise) {
     queuedSyncData = data;

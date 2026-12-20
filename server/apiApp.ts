@@ -2479,9 +2479,13 @@ export function createApiApp(): express.Express {
   const app = express();
 
   const jsonBodyParser = express.json({ limit: '128kb' });
+  const aiSearchJsonParser = express.json({ limit: '2mb' });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.readableEnded && req.body !== undefined && !Buffer.isBuffer(req.body)) {
       return next();
+    }
+    if (req.path === '/api/ai-search') {
+      return aiSearchJsonParser(req, res, next);
     }
     return jsonBodyParser(req, res, next);
   });
@@ -3160,6 +3164,335 @@ export function createApiApp(): express.Express {
       res.status(502).json({
         ok: false,
         error: err instanceof Error ? err.message.slice(0, 140) : 'Letter generation failed'
+      });
+    }
+  });
+
+  app.post('/api/ai-search', async (req: Request, res: Response) => {
+    const allowed = checkRateLimit(getClientKey(req, 'ai-search'), 35, 60_000);
+    if (!allowed) {
+      res.status(429).json({
+        ok: false,
+        source: 'error',
+        error: 'በጣም ብዙ ጥያቄዎች ተልከዋል። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።'
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const query = typeof body.query === 'string' ? body.query.trim().slice(0, 400) : '';
+    const lang = body.lang === 'en' ? 'en' : 'am';
+    const scopeObj = (body.scope && typeof body.scope === 'object' ? body.scope : {}) as Record<string, unknown>;
+    const rawRole = cleanText(scopeObj.role, 40);
+    const validRoles = new Set(['admin', 'children_coordinator', 'youth_coordinator', 'leader', 'teacher']);
+    if (!validRoles.has(rawRole)) {
+      res.status(403).json({
+        ok: false,
+        source: 'error',
+        error: 'ያልተፈቀደ የተጠቃሚ ሚና (Unauthorized role).'
+      });
+      return;
+    }
+    if (!query) {
+      res.status(400).json({
+        ok: false,
+        source: 'error',
+        error: lang === 'en' ? 'Please enter a search question.' : 'እባክዎ የሚፈልጉትን ጥያቄ ያስገቡ።'
+      });
+      return;
+    }
+
+    const rawUnitId = cleanText(scopeObj.unitId, 60);
+    const restrictedChapel = cleanText(scopeObj.chapel, 80);
+    const restrictedClass = cleanText(scopeObj.className, 80);
+    const scopeLabel = cleanText(scopeObj.label, 180) || rawRole;
+    const isFullAdmin = rawRole === 'admin';
+
+    const SPIRITUAL_CHILD_UNITS = [
+      'evangelism',
+      'deacons',
+      'women_ministry',
+      'youth_ministry',
+      'children_ministry',
+      'chapels_dept',
+      'love_compassion',
+      'bible_school',
+      'rehoboth_school',
+      'men_fellowship',
+      'women_fellowship',
+      'youth_children_dev_et1004'
+    ];
+    const ALL_KNOWN_UNITS = [
+      'general_assembly',
+      'auditor',
+      'elders_council',
+      'office',
+      'holistic_community',
+      'development',
+      'admin_finance',
+      'spiritual_council',
+      ...SPIRITUAL_CHILD_UNITS
+    ];
+
+    let serverAllowedUnits: Set<string>;
+    if (isFullAdmin || (rawRole === 'leader' && rawUnitId === 'general_assembly')) {
+      serverAllowedUnits = new Set(ALL_KNOWN_UNITS);
+    } else if (rawRole === 'leader' && rawUnitId === 'elders_council') {
+      serverAllowedUnits = new Set(ALL_KNOWN_UNITS.filter((id) => id !== 'general_assembly' && id !== 'auditor'));
+    } else if (rawRole === 'leader' && rawUnitId === 'office') {
+      serverAllowedUnits = new Set(['office', 'holistic_community', 'development', 'admin_finance']);
+    } else if (rawRole === 'leader' && rawUnitId === 'holistic_community') {
+      serverAllowedUnits = new Set(['holistic_community', 'development']);
+    } else if (rawRole === 'leader' && rawUnitId === 'spiritual_council') {
+      serverAllowedUnits = new Set(['spiritual_council', ...SPIRITUAL_CHILD_UNITS]);
+    } else if (rawRole === 'children_coordinator' || rawRole === 'teacher') {
+      serverAllowedUnits = new Set(['children_ministry']);
+    } else if (rawRole === 'youth_coordinator') {
+      serverAllowedUnits = new Set(['youth_ministry']);
+    } else if (restrictedChapel) {
+      serverAllowedUnits = new Set(['chapels_dept']);
+    } else if (rawUnitId && ALL_KNOWN_UNITS.includes(rawUnitId)) {
+      serverAllowedUnits = new Set([rawUnitId]);
+    } else {
+      serverAllowedUnits = new Set();
+    }
+
+    const redactSecrets = (text: string): string =>
+      text.replace(/\b(pin|password|passcode|token|secret)\s*[:=]\s*\S+/gi, '$1: [REDACTED]');
+
+    const rawSummary = typeof body.summaryText === 'string' ? body.summaryText.slice(0, 6000) : '';
+    const safeSummary = redactSecrets(rawSummary);
+    const isFullListQuery = Boolean(body.isFullListQuery);
+    const totalCount =
+      typeof body.totalCount === 'number' && Number.isFinite(body.totalCount) && body.totalCount >= 0
+        ? Math.floor(body.totalCount)
+        : 0;
+    const rawCompleteList =
+      typeof body.completeListText === 'string' ? body.completeListText.slice(0, 35000) : '';
+    const safeCompleteList = redactSecrets(rawCompleteList);
+
+    const rawItems = Array.isArray(body.items) ? body.items.slice(0, 500) : [];
+    const chapelNorm = restrictedChapel ? normalizeAmharicBotText(restrictedChapel) : '';
+    const classNorm = restrictedClass ? normalizeAmharicBotText(restrictedClass) : '';
+
+    const safeItems: Array<{
+      id: string;
+      category: string;
+      title: string;
+      subtitle: string;
+      details: string;
+    }> = [];
+    const validItemIds = new Set<string>();
+
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const id = cleanText(item.id, 120);
+      const category = cleanText(item.category, 40);
+      const itemUnit = cleanText(item.unitId, 60);
+      const itemChapel = cleanText(item.chapel, 80);
+      const itemClass = cleanText(item.className, 80);
+      if (!id) continue;
+
+      // Enforce strict server-side boundary rules
+      if (!isFullAdmin) {
+        if (category === 'security') continue;
+        if (itemUnit && !serverAllowedUnits.has(itemUnit)) continue;
+        if (chapelNorm && category !== 'announcement') {
+          if (!itemChapel || !normalizeAmharicBotText(itemChapel).includes(chapelNorm.replace(/\s*ቻፕል$/, ''))) {
+            continue;
+          }
+        }
+        if (rawRole === 'teacher' && category !== 'announcement') {
+          if (classNorm && (!itemClass || normalizeAmharicBotText(itemClass) !== classNorm)) continue;
+          if (category === 'member' || category === 'child' || category === 'hr' || category === 'asset' || category === 'finance' || category === 'letter' || category === 'submission' || category === 'teacher') {
+            continue;
+          }
+        }
+      }
+
+      validItemIds.add(id);
+      safeItems.push({
+        id,
+        category,
+        title: redactSecrets(cleanText(item.title, 140)),
+        subtitle: redactSecrets(cleanText(item.subtitle, 160)),
+        details: redactSecrets(cleanText(item.details, 260))
+      });
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        ok: false,
+        source: 'unavailable',
+        error:
+          lang === 'en'
+            ? 'AI search service is not configured right now.'
+            : 'የAI ፍለጋ አገልግሎት በአሁኑ ጊዜ አልተዘጋጀም።'
+      });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      });
+
+      const systemInstruction = [
+        lang === 'en'
+          ? 'You are the official smart information finder for Birbir Town Kale Heywet Church Management System.'
+          : 'አንተ የብርብር ከተማ ቃለ ሕይወት ቤተ ክርስቲያን አስተዳደር ሥርዓት ይፋዊ የAI መረጃ ፈልጎ ማግኛ ነህ።',
+        lang === 'en'
+          ? 'Respond strictly in clear, concise English.'
+          : 'ሁልጊዜ ግልጽ፣ አጭር እና ትክክለኛ በሆነ አማርኛ ብቻ መልስ ስጥ።',
+        `USER ALLOWED SCOPE: ${scopeLabel}.`,
+        'STRICT GROUNDING & PERMISSION RULES:',
+        '1. Answer ONLY using facts explicitly present in the ALLOWED SUMMARY and ALLOWED RECORDS below. NEVER invent names, phone numbers, counts, or birr amounts.',
+        '2. If the user asks for information outside their allowed scope or not present in the provided data, politely state that the information is either not found or outside their permitted scope.',
+        '3. Never reveal passwords, PINs, or private system secrets.',
+        '4. For Bible School upper-structure split questions, remember registration fees and all other non-tuition fees stay 100% with the school; ONLY student tuition is split with the upper structure.',
+        '5. COMPLETE LIST RULE (CRITICAL): Whenever the user asks for a list, names, or roster (e.g., ስም ዝርዝር, ዝርዝር, ሁሉም, በሙሉ, እነማን, list, all, names), you MUST output EVERY SINGLE matching record as a complete numbered list (1. ..., 2. ..., 3. ... up to the very last item) inside `answer`. NEVER truncate, summarize, skip items, or write "ወዘተ / etc."!',
+        '6. Put ALL relevant matching record IDs from ALLOWED RECORDS into `matchedIds` (do NOT cap at 8 when listing all matching items).',
+        '7. Provide 2-3 short, practical follow-up questions strictly inside the user’s allowed scope in `followUpSuggestions`.'
+      ].join('\n');
+
+      const recordsText =
+        safeItems.length > 0
+          ? safeItems
+              .map(
+                (it, idx) =>
+                  `${idx + 1}. [ID:${it.id}] (${it.category}) ${it.title} | ${it.subtitle}${it.details ? ` | ${it.details}` : ''}`
+              )
+              .join('\n')
+          : '(No matching records found in allowed scope.)';
+
+      const promptInput = [
+        `USER QUESTION: ${query}`,
+        `QUERY MODE: ${isFullListQuery ? 'COMPLETE UNTRUNCATED LIST REQUEST — include EVERY matching item!' : 'Standard search/Q&A'}`,
+        totalCount > 0 ? `TOTAL MATCHING RECORDS IN ALLOWED SCOPE: ${totalCount}` : '',
+        '',
+        'ALLOWED SUMMARY:',
+        safeSummary || '(No summary available)',
+        '',
+        `ALLOWED RECORDS (${safeItems.length} full items):`,
+        recordsText,
+        safeCompleteList && totalCount > safeItems.length
+          ? `\nADDITIONAL COMPLETE NUMBERED ROSTER:\n${safeCompleteList}`
+          : ''
+      ]
+        .filter((line) => line !== undefined)
+        .join('\n');
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: promptInput,
+        generation_config: {
+          thinking_level: 'low'
+        },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              answer: {
+                type: 'string',
+                description: 'Direct, complete, grounded answer in the requested language. When listing records, include EVERY matching record numbered 1..N without skipping any.'
+              },
+              highlights: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: { type: 'string' },
+                    value: { type: 'string' }
+                  },
+                  required: ['label', 'value']
+                },
+                description: 'Up to 4 short key numbers or facts extracted from the records.'
+              },
+              matchedIds: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'ALL exact record IDs from ALLOWED RECORDS that match the query.'
+              },
+              followUpSuggestions: {
+                type: 'array',
+                items: { type: 'string' },
+                description: '2-3 short follow-up questions inside the user allowed scope.'
+              }
+            },
+            required: ['answer', 'highlights', 'matchedIds', 'followUpSuggestions']
+          }
+        }
+      });
+
+      const rawOutput =
+        typeof (interaction as { output_text?: string }).output_text === 'string'
+          ? (interaction as { output_text?: string }).output_text!.trim()
+          : '';
+
+      if (!rawOutput) {
+        res.status(502).json({
+          ok: false,
+          source: 'error',
+          error: lang === 'en' ? 'Empty AI response received.' : 'ከAI ባዶ ምላሽ ተመልሷል።'
+        });
+        return;
+      }
+
+      let parsed: {
+        answer?: string;
+        highlights?: Array<{ label?: string; value?: string }>;
+        matchedIds?: string[];
+        followUpSuggestions?: string[];
+      };
+      try {
+        parsed = JSON.parse(rawOutput);
+      } catch {
+        parsed = { answer: rawOutput, highlights: [], matchedIds: [], followUpSuggestions: [] };
+      }
+
+      const safeMatchedIds = Array.isArray(parsed.matchedIds)
+        ? parsed.matchedIds.filter((id): id is string => typeof id === 'string' && validItemIds.has(id)).slice(0, 500)
+        : [];
+
+      const safeHighlights = Array.isArray(parsed.highlights)
+        ? parsed.highlights
+            .filter((h) => h && typeof h.label === 'string' && typeof h.value === 'string')
+            .slice(0, 4)
+            .map((h) => ({ label: h.label!.slice(0, 50), value: h.value!.slice(0, 80) }))
+        : [];
+
+      const safeFollowUps = Array.isArray(parsed.followUpSuggestions)
+        ? parsed.followUpSuggestions
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 3)
+            .map((s) => s.trim().slice(0, 90))
+        : [];
+
+      res.json({
+        ok: true,
+        source: 'gemini',
+        answer: typeof parsed.answer === 'string' ? parsed.answer.trim() : '',
+        highlights: safeHighlights,
+        matchedIds: safeMatchedIds,
+        followUpSuggestions: safeFollowUps
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        source: 'error',
+        error:
+          err instanceof Error
+            ? err.message.slice(0, 160)
+            : lang === 'en'
+            ? 'AI search failed.'
+            : 'የAI ፍለጋ አልተሳካም።'
       });
     }
   });

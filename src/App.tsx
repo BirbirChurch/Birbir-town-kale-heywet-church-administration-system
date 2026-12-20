@@ -114,6 +114,7 @@ import {
   loadSeenNotificationIds,
   saveSeenNotificationIds
 } from './utils/notificationsFeed';
+import type { AiSearchNavTarget } from './utils/aiScopedSearch';
 
 const AdminSecurityMonitorTab = lazyWithRetry(() =>
   import('./components/AdminSecurityMonitorTab').then((m) => ({
@@ -175,6 +176,11 @@ const PageCorrespondenceAndSignaturesSection = lazyWithRetry(() =>
     default: m.PageCorrespondenceAndSignaturesSection
   }))
 );
+const AiScopedSearchModal = lazyWithRetry(() =>
+  import('./components/AiScopedSearchModal').then((m) => ({
+    default: m.AiScopedSearchModal
+  }))
+);
 
 export default function App() {
   const { t, unitName, chapelLabel } = useLanguage();
@@ -208,10 +214,22 @@ export default function App() {
   const [isTransliteratorModalOpen, setIsTransliteratorModalOpen] = useState<boolean>(false);
   const [isMoreHubOpen, setIsMoreHubOpen] = useState<boolean>(false);
   const [moreHubInitialTab, setMoreHubInitialTab] = useState<'feed' | 'email' | 'telegram'>('feed');
+  const [isAiSearchOpen, setIsAiSearchOpen] = useState<boolean>(false);
   const openMoreHub = useCallback((tab: 'feed' | 'email' | 'telegram' = 'feed') => {
     setMoreHubInitialTab(tab);
     setIsMoreHubOpen(true);
   }, []);
+  useEffect(() => {
+    if (!currentUserRole) return;
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsAiSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [currentUserRole]);
   const [nameScriptMode, setNameScriptMode] = useState<NameScriptMode>(() => {
     try {
       const saved = localStorage.getItem('bk_name_script_mode');
@@ -314,11 +332,53 @@ return () => {
       updater: (prev: AppData) => AppData,
       options?: { immediate?: boolean; skipUnifiedSync?: boolean }
     ) => {
+      const DEPT_PERSON_KEYS = [
+        'beneficiaryRecords',
+        'bibleSchoolStudents',
+        'bibleSchoolTeachers',
+        'chapelLeaders',
+        'childrenAcademicAwards',
+        'childrenCompassionRecords',
+        'childrenEvangelismRecords',
+        'evangelismPaymentRecords',
+        'historicalLeaders',
+        'hrRecords',
+        'leaders',
+        'members',
+        'missionaryRecords',
+        'missionaryReports',
+        'plans',
+        'spiritualMovements',
+        'youthChoirMembers',
+        'youthDiscipleshipMembers',
+        'youthWorshipLeaders'
+      ] as const;
+
+      const deptPersonSourcesChanged = (
+        prevDepts: AppData['departmentData'],
+        nextDepts: AppData['departmentData']
+      ): boolean => {
+        if (prevDepts === nextDepts) return false;
+        const prevMap = prevDepts || {};
+        const nextMap = nextDepts || {};
+        const allKeys = new Set([...Object.keys(prevMap), ...Object.keys(nextMap)]);
+        for (const deptId of allKeys) {
+          const p = prevMap[deptId];
+          const n = nextMap[deptId];
+          if (p === n) continue;
+          if (!p || !n) return true;
+          for (const field of DEPT_PERSON_KEYS) {
+            if (p[field] !== n[field]) return true;
+          }
+        }
+        return false;
+      };
+
       setAppData((prev) => {
         if (!prev) return prev;
         const rawUpdated = updater(prev);
         const personSourcesChanged =
-          rawUpdated.departmentData !== prev.departmentData ||
+          deptPersonSourcesChanged(prev.departmentData, rawUpdated.departmentData) ||
           rawUpdated.teachers !== prev.teachers ||
           rawUpdated.students !== prev.students ||
           rawUpdated.choirMembers !== prev.choirMembers ||
@@ -361,7 +421,7 @@ return () => {
             if (latestDataRef.current) {
               saveToLocalStorage(latestDataRef.current, { skipSanitize: true });
             }
-          }, 100);
+          }, 450);
 
           syncTimeoutRef.current = setTimeout(() => {
             syncTimeoutRef.current = null;
@@ -371,7 +431,7 @@ return () => {
                 .then((ok) => setSyncStatus(ok ? 'connected' : 'offline'))
                 .catch(() => setSyncStatus('offline'));
             }
-          }, 650);
+          }, 1800);
         }
 
         return updated;
@@ -850,6 +910,75 @@ return () => {
     },
     [
       markNotificationRead,
+      openMoreHub,
+      currentUserRole,
+      canNavigateToUnit,
+      handleSelectUnit,
+      loggedInChapel
+    ]
+  );
+
+  const handleAiSearchNavigate = useCallback(
+    (target: AiSearchNavTarget) => {
+      if (target.kind === 'community_feed') {
+        openMoreHub('feed');
+        return;
+      }
+      if (target.kind === 'family') {
+        if (currentUserRole === 'admin') {
+          setAdminPreselectedFamilyKey(target.familyKey);
+          setActiveAdminView('familyDirectoryTab');
+        }
+        return;
+      }
+      if (target.kind === 'admin_view') {
+        if (currentUserRole === 'admin') {
+          setActiveAdminView(target.view);
+        }
+        return;
+      }
+      if (target.kind === 'children_portal') {
+        if (
+          canNavigateToUnit('children_ministry') ||
+          currentUserRole === 'teacher' ||
+          currentUserRole === 'children_coordinator'
+        ) {
+          handleSelectUnit('children_ministry');
+          if (target.subTab) {
+            setPortalNavTrigger({ nonce: Date.now(), subTab: target.subTab });
+          }
+        }
+        return;
+      }
+      if (target.kind === 'youth_portal') {
+        if (canNavigateToUnit('youth_ministry') || currentUserRole === 'youth_coordinator') {
+          handleSelectUnit('youth_ministry');
+          if (target.subTab) {
+            setPortalNavTrigger({ nonce: Date.now(), subTab: target.subTab });
+          }
+        }
+        return;
+      }
+      if (target.kind === 'chapels_portal') {
+        if (canNavigateToUnit('chapels_dept') || loggedInChapel) {
+          if (!loggedInChapel) {
+            handleSelectUnit('chapels_dept');
+          }
+          if (target.subTab || target.chapelName) {
+            setPortalNavTrigger({
+              nonce: Date.now(),
+              subTab: target.subTab,
+              chapelName: target.chapelName
+            });
+          }
+        }
+        return;
+      }
+      if (target.kind === 'unit' && canNavigateToUnit(target.unitId)) {
+        handleSelectUnit(target.unitId);
+      }
+    },
+    [
       openMoreHub,
       currentUserRole,
       canNavigateToUnit,
@@ -3308,6 +3437,7 @@ return (
             seenNotificationIds={seenNotificationIds}
             onNotificationClick={handleNotificationClick}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+            onOpenAiSearch={() => setIsAiSearchOpen(true)}
           />
 
           {syncDiag?.status === 'permission_denied' &&
@@ -4577,6 +4707,23 @@ return (
             onDeleteSubscriber={handleDeleteSubscriber}
             onSaveTelegramSettings={handleSaveTelegramSettings}
             initialTab={moreHubInitialTab}
+          />
+        </Suspense>
+        </LazyErrorBoundary>
+      )}
+      {appData && currentUserRole && isAiSearchOpen && (
+        <LazyErrorBoundary compact>
+        <Suspense fallback={null}>
+          <AiScopedSearchModal
+            isOpen={isAiSearchOpen}
+            onClose={() => setIsAiSearchOpen(false)}
+            appData={appData}
+            currentYear={currentYear}
+            currentUserRole={currentUserRole}
+            loggedInUnit={loggedInUnit}
+            loggedInChapel={loggedInChapel}
+            loggedInTeacher={loggedInTeacher}
+            onNavigateTarget={handleAiSearchNavigate}
           />
         </Suspense>
         </LazyErrorBoundary>
