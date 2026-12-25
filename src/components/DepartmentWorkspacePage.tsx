@@ -48,7 +48,8 @@ import {
   LogIn,
   Crown,
   Landmark,
-  BookOpen
+  BookOpen,
+  Loader2
 } from 'lucide-react';
 import {
   AnnualPlanItem,
@@ -115,6 +116,11 @@ import {
 } from '../utils/chapelDemographics';
 import type { AutoApplyDispatchMode } from './PlanDispatchPanel';
 import { CompactMenuTabBar, ActionMenuBar, ActionMenuItem } from './CompactMenuTabBar';
+import {
+  exportFinanceLedgerToExcel,
+  exportFinanceLedgerToPdf,
+  exportFinanceLedgerToWord
+} from '../utils/financeLedgerExport';
 
 const ChurchMasterTab = lazyWithRetry(() =>
   import('./ChurchMasterTab').then((m) => ({ default: m.ChurchMasterTab }))
@@ -1019,6 +1025,8 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
   const [activitySearch, setActivitySearch] = useState('');
   const [financeTypeFilter, setFinanceTypeFilter] = useState<'all' | 'ገቢ' | 'ወጪ'>('all');
   const [financeSearch, setFinanceSearch] = useState('');
+  const [financeExporting, setFinanceExporting] = useState<'excel' | 'word' | 'pdf' | null>(null);
+  const [financeExportError, setFinanceExportError] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
   const [preselectedLetterSubjectHR, setPreselectedLetterSubjectHR] =
     useState<ChurchHRRecord | null>(null);
@@ -4078,6 +4086,105 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
                 <Plus className="w-3.5 h-3.5" />
                 <span>ገቢ / ወጪ መዝግብ</span>
               </button>
+              <button
+                type="button"
+                disabled={filteredFinances.length === 0 || financeExporting !== null}
+                onClick={() => {
+                  setFinanceExportError('');
+                  setFinanceExporting('excel');
+                  try {
+                    const parts: string[] = [];
+                    if (financeTypeFilter !== 'all') parts.push(`ዓይነት፦ ${financeTypeFilter}`);
+                    if (financeSearch.trim()) parts.push(`ፍለጋ፦ ${financeSearch.trim()}`);
+                    exportFinanceLedgerToExcel({
+                      records: filteredFinances,
+                      unitName: getUnitLabel(unitId, unit.name),
+                      currentYear,
+                      filterLabel: parts.length > 0 ? parts.join(' · ') : undefined
+                    });
+                  } catch (err) {
+                    console.error('Excel ledger export failed:', err);
+                    setFinanceExportError('የኤክሴል መዝገብ ማውረድ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+                  } finally {
+                    setFinanceExporting(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white transition cursor-pointer whitespace-nowrap print:hidden"
+                title="የገቢና ወጪ መዝገቡን በኤክሴል ሰንጠረዥ (.xlsx) አውርድ"
+              >
+                {financeExporting === 'excel' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                )}
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredFinances.length === 0 || financeExporting !== null}
+                onClick={() => {
+                  setFinanceExportError('');
+                  setFinanceExporting('word');
+                  try {
+                    const parts: string[] = [];
+                    if (financeTypeFilter !== 'all') parts.push(`ዓይነት፦ ${financeTypeFilter}`);
+                    if (financeSearch.trim()) parts.push(`ፍለጋ፦ ${financeSearch.trim()}`);
+                    exportFinanceLedgerToWord({
+                      records: filteredFinances,
+                      unitName: getUnitLabel(unitId, unit.name),
+                      currentYear,
+                      filterLabel: parts.length > 0 ? parts.join(' · ') : undefined
+                    });
+                  } catch (err) {
+                    console.error('Word ledger export failed:', err);
+                    setFinanceExportError('የወርድ መዝገብ ማውረድ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+                  } finally {
+                    setFinanceExporting(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 disabled:opacity-50 disabled:cursor-not-allowed text-white transition cursor-pointer whitespace-nowrap print:hidden"
+                title="የገቢና ወጪ መዝገቡን በወርድ ሰንጠረዥ (.doc) አውርድ"
+              >
+                {financeExporting === 'word' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+                <span>Word</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredFinances.length === 0 || financeExporting !== null}
+                onClick={async () => {
+                  setFinanceExportError('');
+                  setFinanceExporting('pdf');
+                  try {
+                    const parts: string[] = [];
+                    if (financeTypeFilter !== 'all') parts.push(`ዓይነት፦ ${financeTypeFilter}`);
+                    if (financeSearch.trim()) parts.push(`ፍለጋ፦ ${financeSearch.trim()}`);
+                    await exportFinanceLedgerToPdf({
+                      records: filteredFinances,
+                      unitName: getUnitLabel(unitId, unit.name),
+                      currentYear,
+                      filterLabel: parts.length > 0 ? parts.join(' · ') : undefined
+                    });
+                  } catch (err) {
+                    console.error('PDF ledger export failed:', err);
+                    setFinanceExportError('የፒዲኤፍ መዝገብ ማውረድ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+                  } finally {
+                    setFinanceExporting(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-800 disabled:opacity-50 disabled:cursor-not-allowed text-white transition cursor-pointer whitespace-nowrap print:hidden"
+                title="የገቢና ወጪ መዝገቡን በፒዲኤፍ ሰንጠረዥ (.pdf) አውርድ"
+              >
+                {financeExporting === 'pdf' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>PDF</span>
+              </button>
               <ExportPhotoButton
                 targetRef={financesTableRef}
                 fileName={`${getUnitLabel(unitId, unit.name)}_ፋይናንስ_${currentYear}`}
@@ -4088,6 +4195,19 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
               />
             </div>
           </div>
+          {financeExportError && (
+            <div className="px-5 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-800 text-xs font-bold flex items-center justify-between gap-2 print:hidden">
+              <span>{financeExportError}</span>
+              <button
+                type="button"
+                onClick={() => setFinanceExportError('')}
+                className="text-rose-600 hover:text-rose-900 cursor-pointer"
+                aria-label="ዝጋ"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse">
