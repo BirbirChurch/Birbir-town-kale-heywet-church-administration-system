@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BellRing,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +28,7 @@ import {
   ChurchMember,
   DepartmentMemberRecord,
   EvangelismFiscalMonthKey,
+  EvangelismOverdueAlert,
   EvangelismPaymentPledgeRecord
 } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -45,6 +47,11 @@ import {
   exportPaymentTableToPdf,
   exportPaymentTableToWord
 } from '../utils/evangelismPaymentExport';
+import {
+  detectOverdueEvangelismByChapel,
+  getPassedFiscalMonths
+} from '../utils/evangelismOverdueAlerts';
+import { EvangelismOverdueAlertModal } from './EvangelismOverdueAlertModal';
 import { PersonAvatarBadge } from './PersonAvatarBadge';
 import { ExportPhotoButton } from './ExportPhotoButton';
 import { EVANGELISM_STATUS_LABELS } from './EvangelismParticipationStatsPanel';
@@ -57,6 +64,8 @@ interface EvangelismPaymentCollectionPanelProps {
   churchMembers: ChurchMember[];
   chapelList: string[];
   evangMembers: DepartmentMemberRecord[];
+  overdueAlerts?: EvangelismOverdueAlert[];
+  onSaveOverdueAlerts?: (next: EvangelismOverdueAlert[]) => void;
   onSaveRecords: (next: EvangelismPaymentPledgeRecord[]) => void;
   onSaveEvangMembers?: (next: DepartmentMemberRecord[]) => void;
   onUpdateChurchMember?: (member: ChurchMember) => void;
@@ -651,11 +660,14 @@ export const EvangelismPaymentCollectionPanel: React.FC<EvangelismPaymentCollect
   churchMembers,
   chapelList,
   evangMembers,
+  overdueAlerts = [],
+  onSaveOverdueAlerts,
   onSaveRecords,
   onSaveEvangMembers,
   onUpdateChurchMember
 }) => {
   const { t, chapelLabel } = useLanguage();
+  const [showOverdueModal, setShowOverdueModal] = useState<boolean>(false);
   const tableExportRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tableSearchInputRef = useRef<HTMLInputElement>(null);
@@ -707,6 +719,24 @@ export const EvangelismPaymentCollectionPanel: React.FC<EvangelismPaymentCollect
   const yearRecords = useMemo(() => {
     return records.filter((r) => String(r.year || currentYear) === String(currentYear));
   }, [records, currentYear]);
+
+  const overdueSummary = useMemo(() => {
+    const passedInfo = getPassedFiscalMonths(currentYear);
+    if (passedInfo.passedMonthKeys.length === 0) {
+      return { totalUnpaidCount: 0, chapelsCount: 0 };
+    }
+    const res = detectOverdueEvangelismByChapel({
+      year: currentYear,
+      records,
+      churchMembers,
+      targetMonthKeys: passedInfo.passedMonthKeys,
+      smartStartFromFirstPayment: true
+    });
+    return {
+      totalUnpaidCount: res.totalUnpaidCount,
+      chapelsCount: res.byChapel.length
+    };
+  }, [currentYear, records, churchMembers]);
 
   // Quick lookup of already-recorded members in this year's payment collection
   const recordedByMemberId = useMemo(() => {
@@ -1655,6 +1685,21 @@ export const EvangelismPaymentCollectionPanel: React.FC<EvangelismPaymentCollect
                 <Printer className="w-3.5 h-3.5" />
                 <span>{t('አትም', 'Print')}</span>
               </button>
+              {onSaveOverdueAlerts && (
+                <button
+                  type="button"
+                  onClick={() => setShowOverdueModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer shadow-xs whitespace-nowrap"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>
+                    {t(
+                      `ያልከፈሉ ማሳወቂያ ላክ (${overdueSummary.totalUnpaidCount})`,
+                      `Send Overdue Alerts (${overdueSummary.totalUnpaidCount})`
+                    )}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -2647,6 +2692,18 @@ export const EvangelismPaymentCollectionPanel: React.FC<EvangelismPaymentCollect
           </>
         )}
       </section>
+
+      {onSaveOverdueAlerts && (
+        <EvangelismOverdueAlertModal
+          isOpen={showOverdueModal}
+          onClose={() => setShowOverdueModal(false)}
+          currentYear={currentYear}
+          records={records}
+          churchMembers={churchMembers}
+          alerts={overdueAlerts}
+          onSaveAlerts={onSaveOverdueAlerts}
+        />
+      )}
     </div>
   );
 };

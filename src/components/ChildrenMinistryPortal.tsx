@@ -24,7 +24,8 @@ import {
   Layers,
   FileCheck2,
   Sparkles,
-  Heart
+  Heart,
+  Baby
 } from 'lucide-react';
 import {
   AbsenteeRecord,
@@ -65,6 +66,7 @@ import {
   ChildrenCompassionPanel,
   ChildrenEvangelismPanel
 } from './ChildrenEvangelismAndCompassionPanel';
+import { ChildBirthRegistryPanel } from './ChildBirthRegistryPanel';
 import { SectorPerformanceAgreementPanel } from './SectorPerformanceAgreementPanel';
 import { isSectorEligibleForAgreement } from '../utils/sectorPerformanceAgreement';
 import { normalizeAmharicSearchText } from '../utils/amharicSearchAndChapel';
@@ -94,6 +96,7 @@ const CHILDREN_MINISTRY_SETTINGS_FIELDS: PageSettingField[] = [
     options: [
       { value: 'coordinatorControlTab', labelAm: 'የልጆች አስተባባሪ ማዕከል', labelEn: 'Children Coordinator Center' },
       { value: 'churchChildrenTab', labelAm: 'የቤተክርስቲያን ልጆች ቋት (0–14)', labelEn: 'Church Children Registry (0–14)' },
+      { value: 'childBirthRegistryTab', labelAm: 'የልጆች ልደት መመዘገቢያ & የልደት ካርድ', labelEn: 'Birth Registry & Birth Cards' },
       { value: 'allStudentsMasterTab', labelAm: 'ሁሉም የሰንበት ተማሪዎች', labelEn: 'All Sunday School Students' },
       { value: 'classesTab', labelAm: 'የሰንበት ክፍሎች & ውጤት', labelEn: 'Classes & Scores' },
       { value: 'attendanceTab', labelAm: 'አተንዳንስ & መቆጣጠሪያ', labelEn: 'Attendance & Tracking' },
@@ -157,6 +160,7 @@ const CHILDREN_MINISTRY_SETTINGS_FIELDS: PageSettingField[] = [
 export type ChildrenSubTabId =
   | 'coordinatorControlTab'
   | 'churchChildrenTab'
+  | 'childBirthRegistryTab'
   | 'allStudentsMasterTab'
   | 'classesTab'
   | 'attendanceTab'
@@ -395,6 +399,7 @@ export const ChildrenMinistryPortal: React.FC<ChildrenMinistryPortalProps> = (pr
   }[] = [
     { id: 'coordinatorControlTab', label: t('የልጆች አገልግሎት አስተባባሪ', 'Children Coordinator'), icon: Shield, roles: ['admin', 'children_coordinator'] },
     { id: 'churchChildrenTab', label: t('የቤተክርስቲያን የልጆች ቋት (0–14)', 'Church Children Registry (0–14)'), icon: HeartHandshake, roles: ['admin', 'children_coordinator', 'leader'] },
+    { id: 'childBirthRegistryTab', label: t(`የልደት መዝገብና ካርድ (${(childrenWorkspace.childBirthRecords || []).length})`, `Birth Registry & Cards (${(childrenWorkspace.childBirthRecords || []).length})`), icon: Baby, roles: ['admin', 'children_coordinator', 'leader'] },
     { id: 'allStudentsMasterTab', label: t('ሁሉም የሰንበት ተማሪዎች', 'All Sunday School Students'), icon: Users, roles: ['admin', 'children_coordinator', 'leader'] },
     { id: 'classesTab', label: t('የሰንበት ክፍሎች & ውጤት', 'Classes & Scores'), icon: GraduationCap, roles: ['admin', 'children_coordinator', 'leader', 'teacher'] },
     { id: 'attendanceTab', label: t('አተንዳንስ & መቆጣጠሪያ', 'Attendance & Tracking'), icon: CalendarCheck2, roles: ['admin', 'children_coordinator', 'leader', 'teacher'] },
@@ -1148,6 +1153,25 @@ export const ChildrenMinistryPortal: React.FC<ChildrenMinistryPortalProps> = (pr
                     return additions.length;
                   }
                 : undefined
+            }
+          />
+        )}
+
+        {activeSubTab === 'childBirthRegistryTab' && currentUserRole !== 'teacher' && (
+          <ChildBirthRegistryPanel
+            sourceUnit="children_ministry"
+            currentYear={currentYear}
+            records={childrenWorkspace.childBirthRecords || []}
+            departmentDataMap={props.departmentDataMap || appData.departmentData || {}}
+            churchMembers={appData.churchMembers || []}
+            churchChildren={appData.churchChildren || []}
+            chapelList={appData.chapels || DEFAULT_CHAPELS}
+            onAddChurchMember={props.onAddChurchMember}
+            onSaveRecords={(nextRecords) =>
+              props.onUpdateDepartmentData?.('children_ministry', (prev) => ({
+                ...prev,
+                childBirthRecords: nextRecords
+              }))
             }
           />
         )}

@@ -1,13 +1,14 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { LazyErrorBoundary, lazyWithRetry } from './LazyBoundary';
 import { ExportPhotoButton } from './ExportPhotoButton';
-import { Church, Users, Baby, BarChart3, ArrowLeft, Send, Target, Sparkles, HeartHandshake, UserCheck, Download, Award, ShieldCheck } from 'lucide-react';
+import { Church, Users, Baby, BarChart3, ArrowLeft, Send, Target, Sparkles, HeartHandshake, UserCheck, Download, Award, ShieldCheck, BellRing, CheckCircle2, Copy, RotateCcw } from 'lucide-react';
 import {
   AnnualPlanItem,
   ChoirMember,
   ChurchChild,
   ChurchMember,
   DepartmentWorkspaceData,
+  EvangelismOverdueAlert,
   MinistrySubmission,
   OrgUnitId,
   PageSettingsConfig,
@@ -29,6 +30,10 @@ import { useLanguage } from '../context/LanguageContext';
 import { mapToOfficialChapel } from '../utils/amharicSearchAndChapel';
 import { generateUniqueId } from '../utils/idGenerator';
 import { syncChurchMemberToEvangelismRecords } from '../utils/memberMinistryProfile';
+import {
+  exportOverdueAlertToExcel,
+  formatOverdueAlertSummaryText
+} from '../utils/evangelismOverdueAlerts';
 import { ChurchMasterTab } from './ChurchMasterTab';
 import { ChurchChildrenTab } from './ChurchChildrenTab';
 import { ChurchStatisticsDashboardTab } from './ChurchStatisticsDashboardTab';
@@ -126,7 +131,7 @@ interface ChapelsHubPageProps {
   navigationTrigger?: { nonce: number; subTab?: string; chapelName?: string } | null;
 }
 
-type ChapelTabId = 'overview_all' | 'stats' | 'members' | 'children' | 'youth' | 'women' | 'chapel_leaders' | 'plans' | 'performance_agreement' | 'bylaws' | 'submissions';
+type ChapelTabId = 'overview_all' | 'stats' | 'members' | 'children' | 'youth' | 'women' | 'chapel_leaders' | 'plans' | 'performance_agreement' | 'evangelism_alerts' | 'bylaws' | 'submissions';
 
 export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
   currentYear,
@@ -204,6 +209,7 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
           { value: 'stats', labelAm: 'ስታቲስቲክስ', labelEn: 'Statistics' },
           { value: 'plans', labelAm: 'ዕቅድና ክንውን', labelEn: 'Plans & Execution' },
           { value: 'performance_agreement', labelAm: 'የአገልጋዮች ግብ ስምምነት', labelEn: 'Servant Agreements' },
+          { value: 'evangelism_alerts', labelAm: 'የወንጌል ክፍያ ማሳወቂያ', labelEn: 'Gospel Overdue Alerts' },
           { value: 'submissions', labelAm: 'ለመንፈሳዊ ዘርፍ መላኪያ', labelEn: 'Send to Spiritual Council' }
         ]
       },
@@ -431,6 +437,69 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
     });
   }, [planDispatches, effectiveChapelScope]);
 
+  const allOverdueAlerts = useMemo(
+    () => departmentDataMap.evangelism?.evangelismOverdueAlerts || [],
+    [departmentDataMap]
+  );
+
+  const scopedOverdueAlerts = useMemo(() => {
+    return [...allOverdueAlerts]
+      .filter((a) => {
+        if (!effectiveChapelScope) return true;
+        return mapToOfficialChapel(a.chapel || '') === effectiveChapelScope;
+      })
+      .sort((a, b) => (Date.parse(b.sentAt) || 0) - (Date.parse(a.sentAt) || 0));
+  }, [allOverdueAlerts, effectiveChapelScope]);
+
+  const activeOverdueAlerts = useMemo(
+    () => scopedOverdueAlerts.filter((a) => a.status === 'active'),
+    [scopedOverdueAlerts]
+  );
+
+  const totalActiveUnpaidCount = useMemo(
+    () => activeOverdueAlerts.reduce((sum, a) => sum + (a.unpaidMembers?.length || 0), 0),
+    [activeOverdueAlerts]
+  );
+
+  const activeUnpaidByChapel = useMemo(() => {
+    const map = new Map<string, number>();
+    allOverdueAlerts.forEach((a) => {
+      if (a.status !== 'active') return;
+      const official = mapToOfficialChapel(a.chapel || '');
+      if (!official) return;
+      map.set(official, (map.get(official) || 0) + (a.unpaidMembers?.length || 0));
+    });
+    return map;
+  }, [allOverdueAlerts]);
+
+  const [copiedAlertId, setCopiedAlertId] = useState<number | null>(null);
+
+  const handleToggleResolveOverdueAlert = (alert: EvangelismOverdueAlert) => {
+    if (!onUpdateDepartmentData) return;
+    const nextStatus: 'active' | 'resolved' = alert.status === 'active' ? 'resolved' : 'active';
+    onUpdateDepartmentData('evangelism', (prev) => ({
+      ...prev,
+      evangelismOverdueAlerts: (prev.evangelismOverdueAlerts || []).map((a) =>
+        a.id === alert.id
+          ? {
+              ...a,
+              status: nextStatus,
+              resolvedAt: nextStatus === 'resolved' ? new Date().toISOString() : undefined
+            }
+          : a
+      )
+    }));
+  };
+
+  const handleCopyOverdueAlert = (alert: EvangelismOverdueAlert) => {
+    const text = formatOverdueAlertSummaryText(alert);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedAlertId(alert.id);
+    window.setTimeout(() => setCopiedAlertId((prev) => (prev === alert.id ? null : prev)), 2500);
+  };
+
   const chapelsOverviewRef = useRef<HTMLElement>(null);
 
   return (
@@ -452,6 +521,31 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
             className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold cursor-pointer"
           >
             {t('ዕቅዱን ክፈትና ተቀበል →', 'Open & Accept Plan →')}
+          </button>
+        </div>
+      )}
+      {activeOverdueAlerts.length > 0 && activeTab !== 'evangelism_alerts' && (
+        <div className="bg-rose-50 border border-rose-300 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="text-xs font-extrabold text-rose-950 flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-rose-700 shrink-0" />
+            <span>
+              {effectiveChapelScope
+                ? t(
+                    `የወንጌል አገልግሎት ማሳወቂያ፦ ${totalActiveUnpaidCount} አባላት ወርሃዊ ክፍያቸውን አልከፈሉም (${Array.from(new Set(activeOverdueAlerts.flatMap((a) => a.checkedMonthLabels))).join('፣ ')})`,
+                    `Gospel Ministry Alert: ${totalActiveUnpaidCount} unpaid member(s) in ${chapelLabel(effectiveChapelScope)}.`
+                  )
+                : t(
+                    `የወንጌል አገልግሎት ማሳወቂያ፦ በ${activeOverdueAlerts.length} ቻፕሎች ውስጥ ${totalActiveUnpaidCount} አባላት ወርሃዊ ክፍያቸውን አልከፈሉም።`,
+                    `Gospel Ministry Alert: ${totalActiveUnpaidCount} unpaid member(s) across ${activeOverdueAlerts.length} chapel(s).`
+                  )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('evangelism_alerts')}
+            className="px-3.5 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+          >
+            {t('ዝርዝሩን ክፈት →', 'Open Alert List →')}
           </button>
         </div>
       )}
@@ -634,6 +728,13 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                     }
                   ]
                 : []),
+              {
+                id: 'evangelism_alerts',
+                label: t('የወንጌል ክፍያ ማሳወቂያ', 'Gospel Payment Alerts'),
+                icon: BellRing,
+                badge: totalActiveUnpaidCount > 0 ? totalActiveUnpaidCount : undefined,
+                badgeHighlight: totalActiveUnpaidCount > 0
+              },
               { id: 'bylaws', label: t('መተዳደሪያ ደንብ እና መመሪያ', 'Bylaws & Guide'), icon: ShieldCheck },
               { id: 'submissions', label: t('ለመንፈሳዊ ዘርፍ መላኪያ', 'Send to Spiritual Council'), icon: Send }
             ];
@@ -706,10 +807,29 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {visibleChapelRows.map((row, idx) => {
                   const yw = youthWomenByChapel.get(row.chapelName);
+                  const unpaidCount = activeUnpaidByChapel.get(mapToOfficialChapel(row.chapelName)) || 0;
                   return (
                     <tr key={row.chapelName} className="hover:bg-slate-50/70">
                       <td className={`${rowPad} px-4 text-slate-500 tabular-nums`}>{idx + 1}</td>
-                      <td className={`${rowPad} px-4 font-extrabold text-slate-900`}>{chapelLabel(row.chapelName)}</td>
+                      <td className={`${rowPad} px-4 font-extrabold text-slate-900`}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{chapelLabel(row.chapelName)}</span>
+                          {unpaidCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedChapel(row.chapelName);
+                                setActiveTab('evangelism_alerts');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-extrabold cursor-pointer tabular-nums"
+                              title={t('ያልከፈሉ የወንጌል አባላትን ዝርዝር ክፈት', 'View unpaid Gospel members')}
+                            >
+                              <BellRing className="w-3 h-3" />
+                              {t(`ያልከፈሉ ${unpaidCount}`, `Unpaid ${unpaidCount}`)}
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className={`${rowPad} px-3 text-right font-bold text-slate-800 tabular-nums`}>
                         {row.totalHouseholds.toLocaleString()}
                       </td>
@@ -1127,6 +1247,206 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
             else setActiveTab('members');
           }}
         />
+      )}
+
+      {activeTab === 'evangelism_alerts' && (
+        <section className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  {effectiveChapelScope
+                    ? t(
+                        `የ${chapelLabel(effectiveChapelScope)} — የወንጌል አገልግሎት ያልከፈሉ አባላት ማሳወቂያ`,
+                        `${chapelLabel(effectiveChapelScope)} — Gospel Overdue Payment Alerts`
+                      )
+                    : t(
+                        'የወንጌል አገልግሎት ያልከፈሉ አባላት ማሳወቂያዎች (ሁሉም ቻፕሎች)',
+                        'Gospel Ministry Overdue Payment Alerts (All Chapels)'
+                      )}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {t(
+                    'ከወንጌል አገልግሎት ክፍል የተላኩ የወርሃዊ ክፍያ ያልከፈሉ አባላት ስም ዝርዝርና ያልከፈሉበት ወር።',
+                    'Lists of Gospel Ministry paying members who missed monthly payments, sent by Gospel Ministry.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-extrabold">
+              <span className="px-3 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 tabular-nums">
+                {t('ንቁ ያልከፈሉ፦', 'Active Unpaid:')} {totalActiveUnpaidCount}
+              </span>
+              <span className="px-3 py-1 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 tabular-nums">
+                {t('ጠቅላላ ማሳወቂያ፦', 'Total Alerts:')} {scopedOverdueAlerts.length}
+              </span>
+            </div>
+          </div>
+
+          {scopedOverdueAlerts.length === 0 ? (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-10 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+              <div className="text-sm font-extrabold text-emerald-950">
+                {t(
+                  'በአሁኑ ጊዜ የተላከ ያልከፈሉ የወንጌል አባላት ማሳወቂያ የለም።',
+                  'No overdue Gospel Ministry payment alerts for this view.'
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {scopedOverdueAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className={`bg-white border rounded-2xl overflow-hidden shadow-xs ${
+                    alert.status === 'active' ? 'border-rose-300' : 'border-slate-200 opacity-90'
+                  }`}
+                >
+                  <div
+                    className={`px-5 py-4 border-b flex flex-wrap items-start justify-between gap-3 ${
+                      alert.status === 'active'
+                        ? 'bg-rose-50/70 border-rose-200'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {chapelLabel(alert.chapel)}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                            alert.status === 'active'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {alert.status === 'active' ? t('ንቁ', 'Active') : t('ተፈትቷል', 'Resolved')}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-extrabold tabular-nums">
+                          {alert.year} ዓ/ም · {alert.unpaidMembers.length} {t('አባላት', 'members')}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        <span className="font-bold">{t('የተፈተሹ ወራት፦', 'Checked Months:')}</span>{' '}
+                        {alert.checkedMonthLabels.join('፣ ')}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {t('ላኪ፦', 'Sent by:')} {alert.sentByName || 'የወንጌል አገልግሎት'} ·{' '}
+                        {new Date(alert.sentAt).toLocaleDateString()}
+                        {alert.resolvedAt
+                          ? ` · ${t('የተፈታበት፦', 'Resolved:')} ${new Date(alert.resolvedAt).toLocaleDateString()}`
+                          : ''}
+                      </div>
+                      {alert.note && (
+                        <div className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 inline-block mt-1">
+                          {t('ማሳሰቢያ፦', 'Note:')} {alert.note}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {onUpdateDepartmentData && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleResolveOverdueAlert(alert)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                            alert.status === 'active'
+                              ? 'bg-emerald-700 hover:bg-emerald-600 border-emerald-700 text-white'
+                              : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          {alert.status === 'active' ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>{t('እንደተፈታ ምልክት አድርግ', 'Mark Resolved')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{t('እንደገና ክፈት', 'Reopen')}</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOverdueAlert(alert)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>
+                          {copiedAlertId === alert.id
+                            ? t('ተቀድቷል ✓', 'Copied ✓')
+                            : t('ዝርዝሩን ቅዳ', 'Copy List')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportOverdueAlertToExcel(alert)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-600 text-white cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t('Excel አውርድ', 'Excel')}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                          <th className="py-2.5 px-4 text-left w-10">#</th>
+                          <th className="py-2.5 px-4 text-left">{t('የአባል ስም', 'Member Name')}</th>
+                          <th className="py-2.5 px-3 text-left">{t('የአባል ኮድ', 'Code')}</th>
+                          <th className="py-2.5 px-3 text-left">{t('ስልክ', 'Phone')}</th>
+                          <th className="py-2.5 px-3 text-right">{t('ቃል (ብር/ወር)', 'Pledged')}</th>
+                          <th className="py-2.5 px-4 text-left">
+                            {t('ያልከፈሉበት ወር / ወራት', 'Unpaid Month(s)')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {alert.unpaidMembers.map((m, idx) => (
+                          <tr key={`${alert.id}_${m.memberName}_${idx}`} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-4 text-slate-400 tabular-nums">{idx + 1}</td>
+                            <td className="py-2.5 px-4 font-extrabold text-slate-900">
+                              {m.memberName}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 tabular-nums">
+                              {m.memberCode || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 tabular-nums">
+                              {m.phone || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-bold text-blue-900 tabular-nums">
+                              {m.pledgedAmount ? `${m.pledgedAmount.toLocaleString()} ብር` : '—'}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <div className="flex flex-wrap gap-1">
+                                {m.unpaidMonthLabels.map((lbl, li) => (
+                                  <span
+                                    key={`${m.unpaidMonthKeys[li]}_${li}`}
+                                    className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-extrabold"
+                                  >
+                                    {lbl}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {activeTab === 'submissions' && (

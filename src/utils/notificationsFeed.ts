@@ -372,6 +372,36 @@ export function buildUserNotifications(params: {
     }
   });
 
+  // 4. Gospel Ministry Overdue Monthly Payment Alerts (routed to each chapel's page)
+  (appData.departmentData?.evangelism?.evangelismOverdueAlerts || []).forEach((alert) => {
+    if (alert.status !== 'active') return;
+    const alertChapelOfficial = alert.chapel ? mapToOfficialChapel(alert.chapel) : '';
+    const canView =
+      isAdmin ||
+      effectiveUnit === 'evangelism' ||
+      (officialChapel && alertChapelOfficial === officialChapel) ||
+      (!officialChapel && effectiveUnit === 'chapels_dept');
+    if (!canView) return;
+
+    items.push({
+      id: `evang_overdue_${alert.id}_${alert.sentAt}`,
+      category: 'announcement',
+      tone: 'rose',
+      pinned: true,
+      badgeLabelAm: 'የወንጌል ክፍያ ማሳወቂያ',
+      badgeLabelEn: 'Gospel Payment Overdue',
+      title: `${alert.chapel} — ${alert.unpaidMembers.length} አባላት ወርሃዊ ክፍያ አልከፈሉም`,
+      body: `ያልተከፈሉ ወራት፦ ${alert.checkedMonthLabels.join('፣ ')}${alert.note ? ` · ${alert.note}` : ''}`,
+      senderLabel: alert.sentByName || 'የወንጌል አገልግሎት',
+      timestamp: alert.sentAt || '',
+      target: {
+        kind: 'chapels_portal',
+        subTab: 'evangelism_alerts',
+        chapelName: alert.chapel
+      }
+    });
+  });
+
   // Sort pinned announcements first? No, newest-first chronologically so unread latest messages always float on top,
   // with pinned items getting a small boost only if timestamps tie.
   return items.sort((a, b) => {

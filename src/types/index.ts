@@ -643,6 +643,30 @@ export interface EvangelismPaymentPledgeRecord {
   updatedAt?: string;
 }
 
+export interface EvangelismUnpaidMemberEntry {
+  memberId?: number;
+  memberCode?: string;
+  memberName: string;
+  phone?: string;
+  pledgedAmount?: number;
+  unpaidMonthKeys: EvangelismFiscalMonthKey[];
+  unpaidMonthLabels: string[];
+}
+
+export interface EvangelismOverdueAlert {
+  id: number;
+  year: string;
+  chapel: string;
+  sentAt: string;
+  sentByName: string;
+  checkedMonthKeys: EvangelismFiscalMonthKey[];
+  checkedMonthLabels: string[];
+  unpaidMembers: EvangelismUnpaidMemberEntry[];
+  status: 'active' | 'resolved';
+  resolvedAt?: string;
+  note?: string;
+}
+
 export type ChildEvangelismStatusKey =
   | 'paying'
   | 'active_unpaid'
@@ -1101,6 +1125,40 @@ export interface SpiritualMemberMovementRecord {
   updatedAt?: string;
 }
 
+export interface ChildBirthRecord {
+  id: number;
+  cardNumber?: string;
+  childName: string;
+  childNameEn?: string;
+  childGender?: 'ወ' | 'ሴ' | string;
+  childNationality: string;
+  fatherName: string;
+  fatherNameEn?: string;
+  fatherNationality: string;
+  motherName: string;
+  motherNameEn?: string;
+  motherNationality?: string;
+  healthFacility: string;
+  birthTime: string;
+  birthDate: string;
+  birthPlace?: string;
+  cardIssueDate: string;
+  chairpersonName: string;
+  chairpersonNameEn?: string;
+  chairpersonTitle?: string;
+  chairpersonSignatureDataUrl?: string;
+  parentPhone?: string;
+  chapel?: string;
+  childPhotoDataUrl?: string;
+  linkedMemberId?: number;
+  linkedMemberCode?: string;
+  linkedFamilyCode?: string;
+  registeredFrom?: 'women_ministry' | 'children_ministry';
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface DepartmentWorkspaceData {
   members: DepartmentMemberRecord[];
   activities: DepartmentActivityRecord[];
@@ -1137,8 +1195,10 @@ export interface DepartmentWorkspaceData {
   missionaryRecords?: EvangelismMissionaryRecord[];
   missionaryReports?: MissionaryQuarterlyReportRecord[];
   evangelismPaymentRecords?: EvangelismPaymentPledgeRecord[];
+  evangelismOverdueAlerts?: EvangelismOverdueAlert[];
   childrenEvangelismRecords?: ChildEvangelismParticipationRecord[];
   childrenCompassionRecords?: ChildCompassionRecord[];
+  childBirthRecords?: ChildBirthRecord[];
   bibleSchoolStudents?: BibleSchoolStudentRecord[];
   bibleSchoolFeeDecisions?: BibleSchoolSemesterFeeDecision[];
   bibleSchoolTeachers?: BibleSchoolTeacherRecord[];

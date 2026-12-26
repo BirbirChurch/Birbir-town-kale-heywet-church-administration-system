@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  doc,
+  getDocFromServer,
+  type Firestore
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
 export const FIREBASE_CONFIG: FirebaseOptions = {
@@ -16,7 +22,18 @@ export const FIREBASE_PROJECT_ID = FIREBASE_CONFIG.projectId!;
 export const FIREBASE_STORAGE_BUCKET = FIREBASE_CONFIG.storageBucket!;
 
 export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
-export const db = getFirestore(firebaseApp);
+
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(firebaseApp, {
+      experimentalAutoDetectLongPolling: true
+    });
+  } catch {
+    return getFirestore(firebaseApp);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(firebaseApp);
 export const firebaseStorage = getStorage(firebaseApp);
 
@@ -73,19 +90,26 @@ export function handleFirestoreError(
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
     const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (
+      code === 'unavailable' ||
+      msg.includes('the client is offline') ||
+      msg.includes('Could not reach Cloud Firestore')
+    ) {
       return false;
     }
+    // Any server-returned status (e.g. not-found / permission-denied) proves Firestore is reachable
     return true;
   }
-}
-
-if (typeof window !== 'undefined') {
-  void testFirestoreConnection();
 }

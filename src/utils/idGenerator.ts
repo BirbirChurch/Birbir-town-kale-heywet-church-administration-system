@@ -433,6 +433,12 @@ export const sanitizeAndDeduplicateAppData = (data: AppData): AppData => {
             return checkedId !== pr?.id ? { ...pr, id: checkedId } : pr;
           })
         : undefined,
+      evangelismOverdueAlerts: Array.isArray(ws.evangelismOverdueAlerts)
+        ? ws.evangelismOverdueAlerts.map((al) => {
+            const checkedId = ensureUniqueId(al?.id);
+            return checkedId !== al?.id ? { ...al, id: checkedId } : al;
+          })
+        : undefined,
       childrenEvangelismRecords: Array.isArray(ws.childrenEvangelismRecords)
         ? ws.childrenEvangelismRecords.map((cr) => {
             const checkedId = ensureUniqueId(cr?.id);
@@ -443,6 +449,12 @@ export const sanitizeAndDeduplicateAppData = (data: AppData): AppData => {
         ? ws.childrenCompassionRecords.map((ccr) => {
             const checkedId = ensureUniqueId(ccr?.id);
             return checkedId !== ccr?.id ? { ...ccr, id: checkedId } : ccr;
+          })
+        : undefined,
+      childBirthRecords: Array.isArray(ws.childBirthRecords)
+        ? ws.childBirthRecords.map((br) => {
+            const checkedId = ensureUniqueId(br?.id);
+            return checkedId !== br?.id ? { ...br, id: checkedId } : br;
           })
         : undefined,
       bibleSchoolStudents: Array.isArray(ws.bibleSchoolStudents)

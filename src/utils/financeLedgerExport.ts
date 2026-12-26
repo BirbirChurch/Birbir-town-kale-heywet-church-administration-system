@@ -496,7 +496,7 @@ export function exportFinanceLedgerToWord(params: FinanceLedgerExportParams): vo
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function wrapCanvasText(
@@ -579,7 +579,7 @@ export async function exportFinanceLedgerToPdf(params: FinanceLedgerExportParams
   const CELL_PAD_Y = 12;
   const MIN_ROW_H = 52;
   const TOTALS_H = 54;
-  const SIG_H = 74;
+  const SIG_H = 112;
 
   const cols: Array<{
     label: string;
@@ -813,10 +813,10 @@ export async function exportFinanceLedgerToPdf(params: FinanceLedgerExportParams
         ctx.textBaseline = 'top';
         ctx.fillStyle = k.labelColor;
         ctx.font = `700 15px ${FONT_STACK}`;
-        ctx.fillText(k.label, kx + 16, y + 11);
+        ctx.fillText(k.label, kx + 16, y + 11, cardW - 32);
         ctx.fillStyle = k.valColor;
         ctx.font = `800 22px ${FONT_STACK}`;
-        ctx.fillText(k.val, kx + 16, y + 34);
+        ctx.fillText(k.val, kx + 16, y + 34, cardW - 32);
       });
 
       y = FIRST_PAGE_CONTENT_START_Y;

@@ -49,7 +49,8 @@ import {
   Crown,
   Landmark,
   BookOpen,
-  Loader2
+  Loader2,
+  Baby
 } from 'lucide-react';
 import {
   AnnualPlanItem,
@@ -175,6 +176,9 @@ const MissionaryReportsPanel = lazyWithRetry(() =>
 );
 const WomenCharterPanel = lazyWithRetry(() =>
   import('./WomenCharterPanel').then((m) => ({ default: m.WomenCharterPanel }))
+);
+const ChildBirthRegistryPanel = lazyWithRetry(() =>
+  import('./ChildBirthRegistryPanel').then((m) => ({ default: m.ChildBirthRegistryPanel }))
 );
 const EldersCharterPanel = lazyWithRetry(() =>
   import('./EldersCharterPanel').then((m) => ({ default: m.EldersCharterPanel }))
@@ -409,6 +413,7 @@ type SubTabId =
   | 'missionaries'
   | 'missionary_reports'
   | 'women_charter'
+  | 'women_child_births'
   | 'elders_charter'
   | 'unit_charter'
   | 'guidelines_folder'
@@ -683,7 +688,10 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
       );
     }
     if (unitId === 'women_ministry') {
-      tabOptions.push({ value: 'women_charter', labelAm: 'የሴቶች አገልግሎት መተዳደሪያ ደንብ እና መመሪያ (28–29)', labelEn: 'Women Bylaws & Guide (28–29)' });
+      tabOptions.push(
+        { value: 'women_charter', labelAm: 'የሴቶች አገልግሎት መተዳደሪያ ደንብ እና መመሪያ (28–29)', labelEn: 'Women Bylaws & Guide (28–29)' },
+        { value: 'women_child_births', labelAm: 'የልጆች ልደት መመዘገቢያ & የልደት ካርድ', labelEn: 'Birth Registry & Birth Cards' }
+      );
     }
     if (unitCharterDef) {
       tabOptions.push({
@@ -2164,6 +2172,14 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
             id: 'women_charter' as SubTabId,
             label: t('መተዳደሪያ ደንብ እና መመሪያ (28–29)', 'Bylaws & Guide (28–29)'),
             icon: ShieldCheck
+          },
+          {
+            id: 'women_child_births' as SubTabId,
+            label: t(
+              `የልደት መዝገብና ካርድ (${(departmentDataMap.children_ministry?.childBirthRecords || []).length})`,
+              `Birth Registry & Cards (${(departmentDataMap.children_ministry?.childBirthRecords || []).length})`
+            ),
+            icon: Baby
           }
         ]
       : []),
@@ -4495,6 +4511,26 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
         />
       )}
 
+      {/* Sub-view: Shared Children's Birth Registry & Birth Cards (Women & Children) */}
+      {activeSubTab === 'women_child_births' && unitId === 'women_ministry' && (
+        <ChildBirthRegistryPanel
+          sourceUnit="women_ministry"
+          currentYear={currentYear}
+          records={departmentDataMap.children_ministry?.childBirthRecords || []}
+          departmentDataMap={departmentDataMap}
+          churchMembers={churchMembers}
+          churchChildren={churchChildren}
+          chapelList={chapelList}
+          onAddChurchMember={onAddMember}
+          onSaveRecords={(nextRecords) =>
+            onUpdateDepartmentData('children_ministry', (prev) => ({
+              ...prev,
+              childBirthRecords: nextRecords
+            }))
+          }
+        />
+      )}
+
       {/* Sub-view: Elders Council Accountability, Responsibilities & 24 Work Functions (Article 23.1) */}
       {activeSubTab === 'elders_charter' && unitId === 'elders_council' && (
         <EldersCharterPanel
@@ -4673,6 +4709,13 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
           churchMembers={churchMembers}
           chapelList={chapelList}
           evangMembers={ws.members}
+          overdueAlerts={ws.evangelismOverdueAlerts || []}
+          onSaveOverdueAlerts={(next) =>
+            onUpdateDepartmentData('evangelism', (prev) => ({
+              ...prev,
+              evangelismOverdueAlerts: next
+            }))
+          }
           onSaveRecords={(next) =>
             onUpdateDepartmentData('evangelism', (prev) => ({
               ...prev,
