@@ -254,6 +254,8 @@ export const ChurchMasterTab: React.FC<ChurchMasterTabProps> = ({
   const [lookupChapelHint, setLookupChapelHint] = useState<string>('');
   const [editingMember, setEditingMember] = useState<ChurchMember | null>(null);
   const [formName, setFormName] = useState<string>('');
+  const [showNameSuggestions, setShowNameSuggestions] = useState<boolean>(false);
+  const [nameSuggestionIdx, setNameSuggestionIdx] = useState<number>(0);
   const [formGender, setFormGender] = useState<string>('ወ');
   const [formAge, setFormAge] = useState<string>('30');
   const [formEducationLevel, setFormEducationLevel] = useState<string>('ዲግሪ');
@@ -3820,15 +3822,120 @@ export const ChurchMasterTab: React.FC<ChurchMasterTabProps> = ({
                 labelEn="Member Photo"
               />
 
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-bold text-slate-700 mb-1">ሙሉ ስም *</label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-600 font-bold"
-                />
+                {(() => {
+                  const nameMatches = (() => {
+                    if (editingMember || !showNameSuggestions) return [] as ChurchMember[];
+                    const q = normalizeAmharicSearchText(formName);
+                    const pool = officialLoggedInChapel
+                      ? effectiveMembers.filter(
+                          (m) => mapToOfficialChapel(m.chapel || '') === officialLoggedInChapel
+                        )
+                      : effectiveMembers;
+                    if (!q) return pool.slice(0, 12);
+                    const hits: ChurchMember[] = [];
+                    for (let i = 0; i < pool.length; i++) {
+                      const m = pool[i];
+                      const norm = normalizeAmharicSearchText(
+                        `${m.name} ${m.memberCode || ''} ${m.phone || ''}`
+                      );
+                      if (norm.includes(q)) {
+                        hits.push(m);
+                        if (hits.length >= 15) break;
+                      }
+                    }
+                    return hits;
+                  })();
+
+                  const isOpen = !editingMember && showNameSuggestions && nameMatches.length > 0;
+
+                  return (
+                    <>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="off"
+                        value={formName}
+                        placeholder="ስም ይጻፉ (ከነባር ቋት ለመምረጥም ይችላሉ)..."
+                        onFocus={() => {
+                          if (!editingMember) {
+                            setShowNameSuggestions(true);
+                            setNameSuggestionIdx(0);
+                          }
+                        }}
+                        onBlur={() => {
+                          window.setTimeout(() => setShowNameSuggestions(false), 120);
+                        }}
+                        onChange={(e) => {
+                          setFormName(e.target.value);
+                          setShowNameSuggestions(true);
+                          setNameSuggestionIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!isOpen) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setNameSuggestionIdx((p) => (p + 1) % nameMatches.length);
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setNameSuggestionIdx(
+                              (p) => (p - 1 + nameMatches.length) % nameMatches.length
+                            );
+                          } else if (e.key === 'Enter') {
+                            const picked = nameMatches[nameSuggestionIdx];
+                            if (picked) {
+                              e.preventDefault();
+                              setShowNameSuggestions(false);
+                              handleOpenEditModal(picked);
+                            }
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setShowNameSuggestions(false);
+                          }
+                        }}
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-600 font-bold"
+                      />
+                      {isOpen && (
+                        <div className="absolute left-0 right-0 mt-1 z-50 bg-white border border-blue-300 rounded-xl shadow-xl max-h-52 overflow-y-auto py-1 text-xs">
+                          <div className="px-2.5 py-1 text-[10px] font-extrabold text-blue-800 bg-blue-50 border-b border-blue-100 sticky top-0">
+                            ከአባላት መረጃ ቋት የተገኙ ስሞች ({nameMatches.length}) — ↑↓ Enter
+                          </div>
+                          {nameMatches.map((m, idx) => (
+                            <button
+                              key={`cm_name_sug_${m.id}_${idx}`}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setShowNameSuggestions(false);
+                                handleOpenEditModal(m);
+                              }}
+                              onMouseEnter={() => setNameSuggestionIdx(idx)}
+                              className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 cursor-pointer ${
+                                idx === nameSuggestionIdx
+                                  ? 'bg-blue-100 text-blue-950'
+                                  : 'hover:bg-slate-50 text-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-extrabold truncate">{m.name}</div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {mapToOfficialChapel(m.chapel || '')}
+                                  {m.phone ? ` · ${m.phone}` : ''}
+                                </div>
+                              </div>
+                              {m.memberCode && (
+                                <span className="font-mono text-[10px] font-bold text-indigo-800 bg-indigo-50 px-1.5 py-0.5 rounded shrink-0">
+                                  {m.memberCode}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 {formName.trim() && (
                   <p className="mt-1 text-[11px] font-semibold text-indigo-800 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
                     <Languages className="w-3.5 h-3.5 text-indigo-600 shrink-0" />

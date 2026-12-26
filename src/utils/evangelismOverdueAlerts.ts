@@ -3,12 +3,14 @@ import {
   ChurchMember,
   EvangelismFiscalMonthKey,
   EvangelismOverdueAlert,
+  EvangelismPaidConfirmation,
   EvangelismPaymentPledgeRecord,
   EvangelismUnpaidMemberEntry
 } from '../types';
 import { getAdjustedNow, gregorianToEthiopian } from './ethiopianDate';
 import { mapToOfficialChapel, normalizeAmharicSearchText } from './amharicSearchAndChapel';
 import { EVANGELISM_FISCAL_MONTH_LIST } from './evangelismPaymentExport';
+import { generateUniqueId } from './idGenerator';
 
 export interface PassedFiscalMonthsInfo {
   currentEthYear: number;
@@ -266,13 +268,323 @@ export function detectOverdueEvangelismByChapel(params: {
   };
 }
 
+function memberIdentityKey(entry: { memberId?: number; memberName: string }): string {
+  const normName = normalizeAmharicSearchText(entry.memberName);
+  return entry.memberId !== undefined ? `id:${entry.memberId}` : `name:${normName}`;
+}
+
+export function buildPaidConfirmationMessage(
+  memberName: string,
+  monthLabel: string,
+  amountPaid: number
+): string {
+  return `${memberName} የ${monthLabel} ወር ክፍያ (${amountPaid.toLocaleString()} ብር) ከፍለዋል።`;
+}
+
+export interface ReconcileOverdueAlertsResult {
+  nextAlerts: EvangelismOverdueAlert[];
+  changed: boolean;
+  newAutoCount: number;
+  newlyConfirmedCount: number;
+}
+
+/**
+ * Automatically reconciles Gospel Ministry overdue alerts:
+ * 1. Checks every existing alert (auto or manual): when a previously-unpaid member pays
+ *    any flagged month, removes that month from unpaidMembers, records a confirmation
+ *    message inside `paymentConfirmations`, and auto-resolves the alert once all are paid.
+ * 2. Automatically creates/updates per-chapel overdue alerts for newly missed passed
+ *    months in `autoCreateYear` (without duplicating any (member, month) already tracked
+ *    on an active alert for that chapel).
+ */
+export function reconcileEvangelismOverdueAlerts(params: {
+  alerts: EvangelismOverdueAlert[];
+  records: EvangelismPaymentPledgeRecord[];
+  churchMembers: ChurchMember[];
+  autoCreateYear?: string;
+}): ReconcileOverdueAlertsResult {
+  const { alerts, records, churchMembers, autoCreateYear } = params;
+  const nowIso = new Date().toISOString();
+
+  // Build quick lookup of payment records by year -> memberId / normalized name
+  const recordsByYearId = new Map<string, Map<number, EvangelismPaymentPledgeRecord>>();
+  const recordsByYearName = new Map<string, Map<string, EvangelismPaymentPledgeRecord>>();
+
+  records.forEach((rec) => {
+    const yr = String(rec.year || autoCreateYear || '').trim();
+    if (!yr) return;
+    if (rec.linkedMemberId !== undefined) {
+      let idMap = recordsByYearId.get(yr);
+      if (!idMap) {
+        idMap = new Map();
+        recordsByYearId.set(yr, idMap);
+      }
+      idMap.set(rec.linkedMemberId, rec);
+    }
+    const norm = normalizeAmharicSearchText(rec.memberName);
+    if (norm) {
+      let nameMap = recordsByYearName.get(yr);
+      if (!nameMap) {
+        nameMap = new Map();
+        recordsByYearName.set(yr, nameMap);
+      }
+      nameMap.set(norm, rec);
+    }
+  });
+
+  const findPaymentForEntry = (
+    year: string,
+    entry: EvangelismUnpaidMemberEntry
+  ): EvangelismPaymentPledgeRecord | undefined => {
+    if (entry.memberId !== undefined) {
+      const byId = recordsByYearId.get(year)?.get(entry.memberId);
+      if (byId) return byId;
+    }
+    const norm = normalizeAmharicSearchText(entry.memberName);
+    return norm ? recordsByYearName.get(year)?.get(norm) : undefined;
+  };
+
+  let changed = false;
+  let newlyConfirmedCount = 0;
+  let newAutoCount = 0;
+
+  // Step 1: Reconcile existing alerts to record payment confirmations & auto-resolve paid alerts
+  const nextAlerts: EvangelismOverdueAlert[] = alerts.map((alert) => {
+    const yr = String(alert.year || '').trim();
+    const existingConfirmations = alert.paymentConfirmations || [];
+    const seenConfirmKeys = new Set<string>(
+      existingConfirmations.map(
+        (c) => `${normalizeAmharicSearchText(c.memberName)}::${c.monthKey}`
+      )
+    );
+
+    const addedConfirmations: EvangelismPaidConfirmation[] = [];
+    let alertMutated = false;
+
+    const updatedUnpaidMembers: EvangelismUnpaidMemberEntry[] = [];
+
+    (alert.unpaidMembers || []).forEach((entry) => {
+      const rec = findPaymentForEntry(yr, entry);
+      if (!rec) {
+        updatedUnpaidMembers.push(entry);
+        return;
+      }
+
+      const remainingKeys: EvangelismFiscalMonthKey[] = [];
+      entry.unpaidMonthKeys.forEach((mKey) => {
+        const paidVal = Number(rec.monthlyPayments?.[mKey]) || 0;
+        if (paidVal > 0) {
+          alertMutated = true;
+          const mLabel = getMonthLabelAm(mKey);
+          const dedupKey = `${normalizeAmharicSearchText(entry.memberName)}::${mKey}`;
+          if (!seenConfirmKeys.has(dedupKey)) {
+            seenConfirmKeys.add(dedupKey);
+            newlyConfirmedCount++;
+            addedConfirmations.push({
+              memberId: entry.memberId ?? rec.linkedMemberId,
+              memberCode: entry.memberCode || rec.memberCode,
+              memberName: entry.memberName,
+              monthKey: mKey,
+              monthLabel: mLabel,
+              amountPaid: paidVal,
+              confirmedAt: nowIso,
+              message: buildPaidConfirmationMessage(entry.memberName, mLabel, paidVal)
+            });
+          }
+        } else {
+          remainingKeys.push(mKey);
+        }
+      });
+
+      if (remainingKeys.length > 0) {
+        if (remainingKeys.length !== entry.unpaidMonthKeys.length) {
+          updatedUnpaidMembers.push({
+            ...entry,
+            unpaidMonthKeys: remainingKeys,
+            unpaidMonthLabels: remainingKeys.map(getMonthLabelAm)
+          });
+        } else {
+          updatedUnpaidMembers.push(entry);
+        }
+      } else {
+        alertMutated = true;
+      }
+    });
+
+    if (!alertMutated && addedConfirmations.length === 0) {
+      return alert;
+    }
+
+    changed = true;
+    const mergedConfirmations = [...addedConfirmations, ...existingConfirmations];
+    const allCleared = updatedUnpaidMembers.length === 0;
+
+    return {
+      ...alert,
+      unpaidMembers: updatedUnpaidMembers,
+      paymentConfirmations: mergedConfirmations,
+      status: allCleared ? 'resolved' : alert.status,
+      resolvedAt: allCleared ? alert.resolvedAt || nowIso : alert.resolvedAt,
+      lastUpdatedAt: nowIso
+    };
+  });
+
+  // Step 2: Automatically create/update alerts for passed months in the active fiscal year
+  if (autoCreateYear) {
+    const passedInfo = getPassedFiscalMonths(autoCreateYear);
+    const hasYearContext =
+      !passedInfo.isFutureYear &&
+      !passedInfo.isPastYear &&
+      passedInfo.passedMonthKeys.length > 0 &&
+      (records.some((r) => String(r.year || autoCreateYear) === String(autoCreateYear)) ||
+        churchMembers.some((m) => m.evangelismStatus === 'paying'));
+
+    if (hasYearContext) {
+      const detection = detectOverdueEvangelismByChapel({
+        year: autoCreateYear,
+        records,
+        churchMembers,
+        targetMonthKeys: passedInfo.passedMonthKeys,
+        smartStartFromFirstPayment: true
+      });
+
+      const cycleKey = `${autoCreateYear}::${passedInfo.passedMonthKeys.join(',')}`;
+
+      detection.byChapel.forEach((group) => {
+        const officialChapel = mapToOfficialChapel(group.chapel);
+        // Gather (memberKey::monthKey) already tracked on any active alert for this year & chapel
+        // (or already handled in a resolved auto alert for the exact same month cycleKey)
+        const coveredPairs = new Set<string>();
+        nextAlerts.forEach((a) => {
+          if (
+            String(a.year) !== String(autoCreateYear) ||
+            mapToOfficialChapel(a.chapel) !== officialChapel
+          ) {
+            return;
+          }
+          const isRelevantActive = a.status === 'active';
+          const isSameCycleResolvedAuto =
+            a.status === 'resolved' && a.isAutoGenerated && a.autoCycleKey === cycleKey;
+          if (!isRelevantActive && !isSameCycleResolvedAuto) return;
+
+          (a.unpaidMembers || []).forEach((m) => {
+            const mk = memberIdentityKey(m);
+            const normKey = `name:${normalizeAmharicSearchText(m.memberName)}`;
+            m.unpaidMonthKeys.forEach((monthKey) => {
+              coveredPairs.add(`${mk}::${monthKey}`);
+              coveredPairs.add(`${normKey}::${monthKey}`);
+            });
+          });
+        });
+
+        const uncoveredMembers: EvangelismUnpaidMemberEntry[] = [];
+        group.members.forEach((m) => {
+          const mk = memberIdentityKey(m);
+          const normKey = `name:${normalizeAmharicSearchText(m.memberName)}`;
+          const newMonthKeys = m.unpaidMonthKeys.filter(
+            (monthKey) =>
+              !coveredPairs.has(`${mk}::${monthKey}`) &&
+              !coveredPairs.has(`${normKey}::${monthKey}`)
+          );
+          if (newMonthKeys.length > 0) {
+            uncoveredMembers.push({
+              ...m,
+              unpaidMonthKeys: newMonthKeys,
+              unpaidMonthLabels: newMonthKeys.map(getMonthLabelAm)
+            });
+          }
+        });
+
+        if (uncoveredMembers.length === 0) return;
+
+        // If an active auto alert already exists for this chapel & year, merge cleanly into it
+        const existingAutoIdx = nextAlerts.findIndex(
+          (a) =>
+            a.status === 'active' &&
+            a.isAutoGenerated &&
+            String(a.year) === String(autoCreateYear) &&
+            mapToOfficialChapel(a.chapel) === officialChapel
+        );
+
+        if (existingAutoIdx !== -1) {
+          const existing = nextAlerts[existingAutoIdx];
+          const mergedMembersMap = new Map<string, EvangelismUnpaidMemberEntry>();
+          (existing.unpaidMembers || []).forEach((m) => {
+            mergedMembersMap.set(memberIdentityKey(m), { ...m });
+          });
+
+          uncoveredMembers.forEach((m) => {
+            const mk = memberIdentityKey(m);
+            const prev = mergedMembersMap.get(mk);
+            if (!prev) {
+              mergedMembersMap.set(mk, { ...m });
+            } else {
+              const combinedKeys = Array.from(
+                new Set([...prev.unpaidMonthKeys, ...m.unpaidMonthKeys])
+              ).sort((a, b) => (MONTH_INDEX_MAP.get(a) ?? 0) - (MONTH_INDEX_MAP.get(b) ?? 0));
+              mergedMembersMap.set(mk, {
+                ...prev,
+                memberCode: prev.memberCode || m.memberCode,
+                phone: prev.phone || m.phone,
+                pledgedAmount: prev.pledgedAmount ?? m.pledgedAmount,
+                unpaidMonthKeys: combinedKeys,
+                unpaidMonthLabels: combinedKeys.map(getMonthLabelAm)
+              });
+            }
+          });
+
+          const mergedCheckedKeys = Array.from(
+            new Set([...existing.checkedMonthKeys, ...passedInfo.passedMonthKeys])
+          ).sort((a, b) => (MONTH_INDEX_MAP.get(a) ?? 0) - (MONTH_INDEX_MAP.get(b) ?? 0));
+
+          nextAlerts[existingAutoIdx] = {
+            ...existing,
+            checkedMonthKeys: mergedCheckedKeys,
+            checkedMonthLabels: mergedCheckedKeys.map(getMonthLabelAm),
+            unpaidMembers: Array.from(mergedMembersMap.values()).sort((a, b) =>
+              a.memberName.localeCompare(b.memberName, 'am')
+            ),
+            autoCycleKey: cycleKey,
+            lastUpdatedAt: nowIso
+          };
+          changed = true;
+        } else {
+          const newAlert: EvangelismOverdueAlert = {
+            id: generateUniqueId(),
+            year: String(autoCreateYear),
+            chapel: officialChapel,
+            sentAt: nowIso,
+            sentByName: 'ሲስተም (በራሱ የመነጨ)',
+            checkedMonthKeys: passedInfo.passedMonthKeys,
+            checkedMonthLabels: passedInfo.passedMonthKeys.map(getMonthLabelAm),
+            unpaidMembers: uncoveredMembers.sort((a, b) =>
+              a.memberName.localeCompare(b.memberName, 'am')
+            ),
+            status: 'active',
+            isAutoGenerated: true,
+            autoCycleKey: cycleKey,
+            note: 'ወርሃዊ ክፍያቸው ያልተመዘገበ አባላት በራሱ ተለይተው ተልከዋል፤ ክፍያ ሲፈጸም ማረጋገጫ እዚህ ይመዘገባል።',
+            paymentConfirmations: [],
+            lastUpdatedAt: nowIso
+          };
+          nextAlerts.unshift(newAlert);
+          changed = true;
+          newAutoCount++;
+        }
+      });
+    }
+  }
+
+  return { nextAlerts, changed, newAutoCount, newlyConfirmedCount };
+}
+
 export function formatOverdueAlertSummaryText(alert: EvangelismOverdueAlert): string {
   const header = [
-    `የወንጌል አገልግሎት — ያልተከፈለ ወርሃዊ ክፍያ ማሳወቂያ`,
+    `የወንጌል አገልግሎት — ያልተከፈለ ወርሃዊ ክፍያ ማሳወቂያ${alert.isAutoGenerated ? ' (በራሱ የተላከ)' : ''}`,
     `ቻፕል፦ ${alert.chapel}`,
     `ዓመተ ምሕረት፦ ${alert.year} ዓ/ም`,
     `የተፈተሹ ወራት፦ ${alert.checkedMonthLabels.join('፣ ')}`,
-    `ጠቅላላ ያልከፈሉ አባላት፦ ${alert.unpaidMembers.length}`,
+    `ቀሪ ያልከፈሉ አባላት፦ ${alert.unpaidMembers.length}`,
     alert.note ? `ማሳሰቢያ፦ ${alert.note}` : '',
     '-----------------------------------'
   ]
@@ -284,7 +596,15 @@ export function formatOverdueAlertSummaryText(alert: EvangelismOverdueAlert): st
       `${i + 1}. ${m.memberName}${m.memberCode ? ` (${m.memberCode})` : ''} — ያልከፈሉበት ወር፦ ${m.unpaidMonthLabels.join('፣ ')}${m.phone ? ` | ስልክ፦ ${m.phone}` : ''}`
   );
 
-  return `${header}\n${lines.join('\n')}`;
+  const confirmations = alert.paymentConfirmations || [];
+  const confirmSection =
+    confirmations.length > 0
+      ? `\n\n✓ የተከፈሉ / የተረጋገጡ ክፍያዎች (${confirmations.length}):\n${confirmations
+          .map((c, i) => `${i + 1}. ${c.message}`)
+          .join('\n')}`
+      : '';
+
+  return `${header}\n${lines.length > 0 ? lines.join('\n') : 'ሁሉም አባላት ክፍያቸውን ፈጽመዋል።'}${confirmSection}`;
 }
 
 export function exportOverdueAlertToExcel(alert: EvangelismOverdueAlert): void {
@@ -292,7 +612,11 @@ export function exportOverdueAlertToExcel(alert: EvangelismOverdueAlert): void {
   const rows: Array<Array<string | number>> = [
     ['የኢትዮጵያ ቃለ ሕይወት ቤተ ክርስቲያን — የብርብር ከተማ አጥቢያ'],
     [`የወንጌል አገልግሎት ያልከፈሉ አባላት ዝርዝር ማሳወቂያ — ${alert.chapel} (${alert.year} ዓ/ም)`],
-    [`የተፈተሹ ወራት፦ ${alert.checkedMonthLabels.join('፣ ')} | ጠቅላላ ያልከፈሉ፦ ${alert.unpaidMembers.length}`],
+    [
+      `የተፈተሹ ወራት፦ ${alert.checkedMonthLabels.join('፣ ')} | ቀሪ ያልከፈሉ፦ ${alert.unpaidMembers.length}${
+        alert.isAutoGenerated ? ' | ራሱ በራሱ የተላከ' : ''
+      }`
+    ],
     alert.note ? [`ማሳሰቢያ፦ ${alert.note}`] : [],
     [],
     ['ተ.ቁ', 'የአባል ስም', 'የአባል ኮድ', 'ስልክ', 'ቃል የገቡት (ብር)', 'ያልከፈሉበት ወር / ወራት', 'ያልተከፈሉ ወራት ብዛት'],
@@ -324,6 +648,34 @@ export function exportOverdueAlertToExcel(alert: EvangelismOverdueAlert): void {
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'ያልከፈሉ_አባላት');
+
+  if (alert.paymentConfirmations && alert.paymentConfirmations.length > 0) {
+    const confirmRows: Array<Array<string | number>> = [
+      ['የተከፈሉ / የተረጋገጡ ክፍያዎች መዝገብ'],
+      [`ቻፕል፦ ${alert.chapel} (${alert.year} ዓ/ም)`],
+      [],
+      ['ተ.ቁ', 'የአባል ስም', 'የተከፈለው ወር', 'መጠን (ብር)', 'የማረጋገጫ መልዕክት', 'የተረጋገጠበት ቀን'],
+      ...alert.paymentConfirmations.map((c, i) => [
+        i + 1,
+        c.memberName,
+        c.monthLabel,
+        c.amountPaid,
+        c.message,
+        new Date(c.confirmedAt).toLocaleDateString()
+      ])
+    ];
+    const wsConfirm = XLSX.utils.aoa_to_sheet(confirmRows);
+    wsConfirm['!cols'] = [
+      { wch: 6 },
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 46 },
+      { wch: 16 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsConfirm, 'የተከፈሉ_ማረጋገጫዎች');
+  }
+
   const safeChapel = alert.chapel.replace(/\s+/g, '_');
   XLSX.writeFile(wb, `የወንጌል_ያልከፈሉ_${safeChapel}_${alert.year}.xlsx`);
 }

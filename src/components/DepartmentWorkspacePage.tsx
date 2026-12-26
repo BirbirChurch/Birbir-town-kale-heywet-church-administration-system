@@ -122,6 +122,7 @@ import {
   exportFinanceLedgerToPdf,
   exportFinanceLedgerToWord
 } from '../utils/financeLedgerExport';
+import { syncPayingEvangelismToPartnerRecords } from '../utils/chapelEvangelismPartnerExport';
 
 const ChurchMasterTab = lazyWithRetry(() =>
   import('./ChurchMasterTab').then((m) => ({ default: m.ChurchMasterTab }))
@@ -169,6 +170,11 @@ const EvangelismParticipationStatsPanel = lazyWithRetry(() =>
 const EvangelismPaymentCollectionPanel = lazyWithRetry(() =>
   import('./EvangelismPaymentCollectionPanel').then((m) => ({
     default: m.EvangelismPaymentCollectionPanel
+  }))
+);
+const ChapelEvangelismPartnerRegistryPanel = lazyWithRetry(() =>
+  import('./ChapelEvangelismPartnerRegistryPanel').then((m) => ({
+    default: m.ChapelEvangelismPartnerRegistryPanel
   }))
 );
 const MissionaryReportsPanel = lazyWithRetry(() =>
@@ -409,6 +415,7 @@ type SubTabId =
   | 'assets'
   | 'beneficiaries'
   | 'evangelism_stats'
+  | 'evangelism_partner_form'
   | 'evangelism_payments'
   | 'missionaries'
   | 'missionary_reports'
@@ -706,6 +713,11 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
     if (unitId === 'evangelism') {
       tabOptions.push(
         { value: 'evangelism_stats', labelAm: 'የአባላት ተሳትፎና መቶኛ (%)', labelEn: 'Participation & % Stats' },
+        {
+          value: 'evangelism_partner_form',
+          labelAm: 'የወንጌል ማሕበርተኛ መመዝገቢያ ቅጽ',
+          labelEn: 'Gospel Partner Membership Form'
+        },
         { value: 'evangelism_payments', labelAm: 'የተሳትፎ ክፍያ መሰብሰቢያ ቅጽ (ሐምሌ–ሰኔ)', labelEn: 'Payment Collection Form' },
         { value: 'missionaries', labelAm: 'ሚሽነሪዎች', labelEn: 'Missionaries' }
       );
@@ -1052,6 +1064,25 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
     () => findFamiliesByQuery(spiritualFamiliesAll, spiritualFamilySearch, 'all'),
     [spiritualFamiliesAll, spiritualFamilySearch]
   );
+
+  const evangelismPartnerCount = useMemo(() => {
+    if (unitId !== 'evangelism') return 0;
+    const merged = syncPayingEvangelismToPartnerRecords({
+      year: currentYear,
+      records: ws.chapelEvangelismPartnerRecords || [],
+      evangPaymentRecords: ws.evangelismPaymentRecords || [],
+      churchMembers,
+      evangMembers: ws.members || []
+    }).nextRecords;
+    return merged.filter((r) => String(r.year || currentYear) === String(currentYear)).length;
+  }, [
+    unitId,
+    currentYear,
+    ws.chapelEvangelismPartnerRecords,
+    ws.evangelismPaymentRecords,
+    ws.members,
+    churchMembers
+  ]);
 
   const openGovernanceSection = (sec?: GovernanceConsoleSection) => {
     setConsoleInitialSection(sec);
@@ -2218,6 +2249,14 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
                 }
               ]
             : []),
+          {
+            id: 'evangelism_partner_form' as SubTabId,
+            label: t(
+              `የወንጌል ማሕበርተኛ መመዝገቢያ ቅጽ (${evangelismPartnerCount})`,
+              `Gospel Partner Form (${evangelismPartnerCount})`
+            ),
+            icon: FileText
+          },
           {
             id: 'evangelism_payments' as SubTabId,
             label: t(
@@ -4699,6 +4738,29 @@ export const DepartmentWorkspacePage: React.FC<DepartmentWorkspacePageProps> = (
           onUpdateChurchMember={onUpdateMember}
           onOpenAddMember={openAddMember}
         />
+      )}
+
+      {/* Sub-view: Unified Gospel Partner Membership Registration Form (all 10 chapels) */}
+      {activeSubTab === 'evangelism_partner_form' && unitId === 'evangelism' && (
+        <LazyErrorBoundary compact>
+          <Suspense fallback={null}>
+            <ChapelEvangelismPartnerRegistryPanel
+              currentYear={currentYear}
+              lockedChapel={null}
+              chapelList={chapelList}
+              churchMembers={churchMembers}
+              evangPaymentRecords={ws.evangelismPaymentRecords || []}
+              evangMembers={ws.members || []}
+              records={ws.chapelEvangelismPartnerRecords || []}
+              onSaveRecords={(next) =>
+                onUpdateDepartmentData('evangelism', (prev) => ({
+                  ...prev,
+                  chapelEvangelismPartnerRecords: next
+                }))
+              }
+            />
+          </Suspense>
+        </LazyErrorBoundary>
       )}
 
       {/* Sub-view: Evangelism Monthly Participation Payment Collection Form (Hamle - Sene) */}

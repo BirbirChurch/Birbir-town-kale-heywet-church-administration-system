@@ -85,7 +85,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
   const { lang, setLang, t, unitName, chapelLabel } = useLanguage();
   const [activeMode, setActiveMode] = useState<'admin' | 'teacher' | 'unit' | null>(null);
   const [activeUnitId, setActiveUnitId] = useState<OrgUnitId | null>(null);
-  const [chapelAuthMode, setChapelAuthMode] = useState<'dept' | 'single_chapel'>('single_chapel');
   const [childrenAuthMode, setChildrenAuthMode] = useState<'coordinator' | 'leader' | 'teacher'>('coordinator');
   const [youthAuthMode, setYouthAuthMode] = useState<'coordinator' | 'leader'>('coordinator');
   const [selectedChapel, setSelectedChapel] = useState<string>(chapelList[0] || DEFAULT_CHAPELS[0]);
@@ -122,7 +121,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
       setYouthAuthMode('coordinator');
     }
     if (unitId === 'chapels_dept') {
-      setChapelAuthMode('single_chapel');
       if (chapelList.length > 0) setSelectedChapel(chapelList[0]);
     }
   };
@@ -204,7 +202,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
       const unitDef = getOrgUnitById(activeUnitId);
       if (!unitDef) return;
 
-      if (activeUnitId === 'chapels_dept' && chapelAuthMode === 'single_chapel') {
+      if (activeUnitId === 'chapels_dept') {
         const expected = String(
           chapelPins?.[selectedChapel] || DEFAULT_CHAPEL_PINS[selectedChapel] || ''
         ).trim();
@@ -265,8 +263,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
         const targetLabel =
           activeUnitId === 'youth_ministry'
             ? 'የወጣቶች አገልግሎት › የመሪዎች ገጽ'
-            : activeUnitId === 'chapels_dept'
-            ? 'የ10ሩ ቻፕሎች መምሪያ መሪ'
             : unitDef.name;
         recordFailedAttempt(targetLabel, activeUnitId, entered);
         setErrorMsg(
@@ -919,66 +915,33 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   {/* Chapel Selector for Chapels Department */}
                   {activeMode === 'unit' && activeUnitId === 'chapels_dept' && (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-2 p-1 bg-amber-50/80 border border-amber-200 rounded-xl">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChapelAuthMode('single_chapel');
-                            setErrorMsg('');
-                          }}
-                          className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            chapelAuthMode === 'single_chapel'
-                              ? 'bg-amber-600 text-white'
-                              : 'text-amber-900 hover:bg-amber-100/70'
-                          }`}
-                        >
-                          {t('የአንድ ቻፕል መግቢያ (ከ10ሩ)', 'Single Chapel Login (1 of 10)')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChapelAuthMode('dept');
-                            setErrorMsg('');
-                          }}
-                          className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            chapelAuthMode === 'dept'
-                              ? 'bg-amber-600 text-white'
-                              : 'text-amber-900 hover:bg-amber-100/70'
-                          }`}
-                        >
-                          {t('የሁሉም 10 ቻፕሎች መሪ', 'All 10 Chapels Director')}
-                        </button>
-                      </div>
-
-                      {chapelAuthMode === 'single_chapel' && (
-                        <div>
-                          <label className="block text-xs font-bold text-slate-800 mb-2">
-                            {t('የሚመሩትን ቻፕል ይምረጡ፦', 'Select your Chapel:')}
-                          </label>
-                          <div className="grid grid-cols-2 gap-2">
-                            {chapelList.map((ch) => (
-                              <button
-                                key={`direct_ch_${ch}`}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedChapel(ch);
-                                  setErrorMsg('');
-                                }}
-                                className={`p-2.5 rounded-xl border text-left transition font-extrabold text-xs flex items-center justify-between cursor-pointer ${
-                                  selectedChapel === ch
-                                    ? 'border-amber-600 bg-amber-50 text-amber-950'
-                                    : 'border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 text-slate-700'
-                                }`}
-                              >
-                                <span className="leading-snug break-words">{chapelLabel(ch)}</span>
-                                {selectedChapel === ch && (
-                                  <Check className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800 mb-2">
+                          {t('የሚመሩትን ቻፕል ይምረጡ፦', 'Select your Chapel:')}
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {chapelList.map((ch) => (
+                            <button
+                              key={`direct_ch_${ch}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedChapel(ch);
+                                setErrorMsg('');
+                              }}
+                              className={`p-2.5 rounded-xl border text-left transition font-extrabold text-xs flex items-center justify-between cursor-pointer ${
+                                selectedChapel === ch
+                                  ? 'border-amber-600 bg-amber-50 text-amber-950'
+                                  : 'border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 text-slate-700'
+                              }`}
+                            >
+                              <span className="leading-snug break-words">{chapelLabel(ch)}</span>
+                              {selectedChapel === ch && (
+                                <Check className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                              )}
+                            </button>
+                          ))}
                         </div>
-                      )}
+                      </div>
                     </div>
                   )}
 
@@ -1103,7 +1066,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                     <label className="block text-xs font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
                       <KeyRound className="w-3.5 h-3.5 text-slate-700" />
                       <span>
-                        {activeMode === 'unit' && activeUnitId === 'chapels_dept' && chapelAuthMode === 'single_chapel'
+                        {activeMode === 'unit' && activeUnitId === 'chapels_dept'
                           ? t(`የ${selectedChapel} መግቢያ ቁልፍ (PIN) ያስገቡ፦`, `Enter PIN for ${chapelLabel(selectedChapel)}:`)
                           : activeMode === 'teacher' || (activeMode === 'unit' && activeUnitId === 'children_ministry' && childrenAuthMode === 'teacher')
                           ? t('የመምህር የግል ምስጥር ቁጥር (PIN) ያስገቡ፦', 'Enter Teacher Personal PIN:')

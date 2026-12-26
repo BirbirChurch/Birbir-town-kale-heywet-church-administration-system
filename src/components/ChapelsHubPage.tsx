@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { LazyErrorBoundary, lazyWithRetry } from './LazyBoundary';
 import { ExportPhotoButton } from './ExportPhotoButton';
-import { Church, Users, Baby, BarChart3, ArrowLeft, Send, Target, Sparkles, HeartHandshake, UserCheck, Download, Award, ShieldCheck, BellRing, CheckCircle2, Copy, RotateCcw } from 'lucide-react';
+import { Church, Users, Baby, BarChart3, ArrowLeft, Send, Target, Sparkles, HeartHandshake, UserCheck, Download, Award, ShieldCheck, BellRing, CheckCircle2, Copy, RotateCcw, FileText } from 'lucide-react';
 import {
   AnnualPlanItem,
   ChoirMember,
@@ -42,6 +42,8 @@ import { UnifiedPlanManager } from './UnifiedPlanManager';
 import { ConsolidatedPlansMatrix } from './ConsolidatedPlansMatrix';
 import { ChapelYouthRegistryTab, ChapelWomenRegistryTab } from './ChapelYouthWomenTabs';
 import { ChapelLeadersTab } from './ChapelLeadersTab';
+import { ChapelEvangelismPartnerRegistryPanel } from './ChapelEvangelismPartnerRegistryPanel';
+import { syncPayingEvangelismToPartnerRecords } from '../utils/chapelEvangelismPartnerExport';
 import { UnitLeadersRosterTab } from './UnitLeadersRosterTab';
 import { SpiritualMasterNarrativesFooter } from './SpiritualMasterPlanSheet';
 import { ChapelPerformanceAgreementPanel } from './ChapelPerformanceAgreementPanel';
@@ -131,7 +133,7 @@ interface ChapelsHubPageProps {
   navigationTrigger?: { nonce: number; subTab?: string; chapelName?: string } | null;
 }
 
-type ChapelTabId = 'overview_all' | 'stats' | 'members' | 'children' | 'youth' | 'women' | 'chapel_leaders' | 'plans' | 'performance_agreement' | 'evangelism_alerts' | 'bylaws' | 'submissions';
+type ChapelTabId = 'overview_all' | 'stats' | 'members' | 'children' | 'youth' | 'women' | 'chapel_leaders' | 'evangelism_registry' | 'plans' | 'performance_agreement' | 'evangelism_alerts' | 'bylaws' | 'submissions';
 
 export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
   currentYear,
@@ -206,6 +208,7 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
           { value: 'women', labelAm: 'የሴቶች ቋት', labelEn: 'Women Registry' },
           { value: 'members', labelAm: 'የአባላት ቋት', labelEn: 'Members Registry' },
           { value: 'chapel_leaders', labelAm: 'የቻፕል መሪዎች (7 ክፍሎች)', labelEn: 'Chapel Leaders (7 Groups)' },
+          { value: 'evangelism_registry', labelAm: 'የወንጌል አገልግሎት ቋት', labelEn: 'Gospel Partner Registry' },
           { value: 'stats', labelAm: 'ስታቲስቲክስ', labelEn: 'Statistics' },
           { value: 'plans', labelAm: 'ዕቅድና ክንውን', labelEn: 'Plans & Execution' },
           { value: 'performance_agreement', labelAm: 'የአገልጋዮች ግብ ስምምነት', labelEn: 'Servant Agreements' },
@@ -472,6 +475,46 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
     return map;
   }, [allOverdueAlerts]);
 
+  const evangelismPartnerRecords = useMemo(
+    () => departmentDataMap.evangelism?.chapelEvangelismPartnerRecords || [],
+    [departmentDataMap]
+  );
+
+  const evangelismPaymentRecords = useMemo(
+    () => departmentDataMap.evangelism?.evangelismPaymentRecords || [],
+    [departmentDataMap]
+  );
+
+  const evangelismDeptMembers = useMemo(
+    () => departmentDataMap.evangelism?.members || [],
+    [departmentDataMap]
+  );
+
+  const scopedPartnerCount = useMemo(() => {
+    const merged = syncPayingEvangelismToPartnerRecords({
+      year: currentYear,
+      records: evangelismPartnerRecords,
+      evangPaymentRecords: evangelismPaymentRecords,
+      churchMembers,
+      evangMembers: evangelismDeptMembers
+    }).nextRecords;
+    return merged.filter((r) => {
+      if (String(r.year || currentYear) !== String(currentYear)) return false;
+      if (effectiveChapelScope) {
+        const recChapel = r.chapel ? mapToOfficialChapel(r.chapel) : '';
+        return recChapel !== '' && recChapel === mapToOfficialChapel(effectiveChapelScope);
+      }
+      return true;
+    }).length;
+  }, [
+    evangelismPartnerRecords,
+    evangelismPaymentRecords,
+    evangelismDeptMembers,
+    churchMembers,
+    currentYear,
+    effectiveChapelScope
+  ]);
+
   const [copiedAlertId, setCopiedAlertId] = useState<number | null>(null);
 
   const handleToggleResolveOverdueAlert = (alert: EvangelismOverdueAlert) => {
@@ -728,6 +771,14 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                     }
                   ]
                 : []),
+              {
+                id: 'evangelism_registry',
+                label: effectiveChapelScope
+                  ? t(`የ${effectiveChapelScope} የወንጌል አገልግሎት ቋት`, `${chapelLabel(effectiveChapelScope)} Gospel Registry`)
+                  : t('የወንጌል አገልግሎት ቋት', 'Gospel Partner Registry'),
+                icon: FileText,
+                badge: scopedPartnerCount > 0 ? scopedPartnerCount : undefined
+              },
               {
                 id: 'evangelism_alerts',
                 label: t('የወንጌል ክፍያ ማሳወቂያ', 'Gospel Payment Alerts'),
@@ -1249,6 +1300,24 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
         />
       )}
 
+      {activeTab === 'evangelism_registry' && (
+        <ChapelEvangelismPartnerRegistryPanel
+          currentYear={currentYear}
+          lockedChapel={effectiveChapelScope}
+          chapelList={chapelList}
+          churchMembers={churchMembers}
+          evangPaymentRecords={evangelismPaymentRecords}
+          evangMembers={evangelismDeptMembers}
+          records={evangelismPartnerRecords}
+          onSaveRecords={(next) =>
+            onUpdateDepartmentData?.('evangelism', (prev) => ({
+              ...prev,
+              chapelEvangelismPartnerRecords: next
+            }))
+          }
+        />
+      )}
+
       {activeTab === 'evangelism_alerts' && (
         <section className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
@@ -1270,8 +1339,8 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                 </h3>
                 <p className="text-xs text-slate-500">
                   {t(
-                    'ከወንጌል አገልግሎት ክፍል የተላኩ የወርሃዊ ክፍያ ያልከፈሉ አባላት ስም ዝርዝርና ያልከፈሉበት ወር።',
-                    'Lists of Gospel Ministry paying members who missed monthly payments, sent by Gospel Ministry.'
+                    'ወሩን ጠብቆ ራሱ በራሱ እና ከወንጌል አገልግሎት የሚላኩ የያልከፈሉ አባላት ማሳወቂያዎች — አባሉ ሲከፍል መክፈሉ እዚህ ይረጋገጣል።',
+                    'Automatic monthly & Gospel Ministry overdue payment alerts — paid confirmations appear right inside each alert.'
                   )}
                 </p>
               </div>
@@ -1298,18 +1367,20 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
-              {scopedOverdueAlerts.map((alert) => (
+              {scopedOverdueAlerts.map((alert) => {
+                const confirmations = alert.paymentConfirmations || [];
+                return (
                 <div
                   key={alert.id}
                   className={`bg-white border rounded-2xl overflow-hidden shadow-xs ${
-                    alert.status === 'active' ? 'border-rose-300' : 'border-slate-200 opacity-90'
+                    alert.status === 'active' ? 'border-rose-300' : 'border-emerald-200'
                   }`}
                 >
                   <div
                     className={`px-5 py-4 border-b flex flex-wrap items-start justify-between gap-3 ${
                       alert.status === 'active'
                         ? 'bg-rose-50/70 border-rose-200'
-                        : 'bg-slate-50 border-slate-200'
+                        : 'bg-emerald-50/60 border-emerald-200'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
@@ -1321,14 +1392,30 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                           className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
                             alert.status === 'active'
                               ? 'bg-rose-600 text-white'
-                              : 'bg-emerald-100 text-emerald-800'
+                              : 'bg-emerald-700 text-white'
                           }`}
                         >
-                          {alert.status === 'active' ? t('ንቁ', 'Active') : t('ተፈትቷል', 'Resolved')}
+                          {alert.status === 'active' ? t('ንቁ', 'Active') : t('ተፈትቷል ✓', 'Resolved ✓')}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                            alert.isAutoGenerated
+                              ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                              : 'bg-amber-50 border-amber-200 text-amber-900'
+                          }`}
+                        >
+                          {alert.isAutoGenerated
+                            ? t('ራሱ በራሱ የተላከ', 'Auto Monthly')
+                            : t('ከወንጌል አገልግሎት', 'Gospel Ministry')}
                         </span>
                         <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-extrabold tabular-nums">
-                          {alert.year} ዓ/ም · {alert.unpaidMembers.length} {t('አባላት', 'members')}
+                          {alert.year} ዓ/ም · {t('ቀሪ ያልከፈሉ፦', 'Remaining:')} {alert.unpaidMembers.length}
                         </span>
+                        {confirmations.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-extrabold tabular-nums">
+                            ✓ {t(`${confirmations.length} ክፍያ ተፈጽሟል`, `${confirmations.length} paid`)}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-600">
                         <span className="font-bold">{t('የተፈተሹ ወራት፦', 'Checked Months:')}</span>{' '}
@@ -1395,6 +1482,45 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                     </div>
                   </div>
 
+                  {/* Paid Confirmation Messages */}
+                  {confirmations.length > 0 && (
+                    <div className="px-5 py-3.5 bg-emerald-50/80 border-b border-emerald-200 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>
+                          {t(
+                            `የተከፈሉ / የተረጋገጡ ክፍያዎች (${confirmations.length})`,
+                            `Payment Confirmations (${confirmations.length})`
+                          )}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                        {confirmations.map((c, ci) => (
+                          <div
+                            key={`${alert.id}_conf_${c.memberName}_${c.monthKey}_${ci}`}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs text-emerald-950"
+                          >
+                            <span className="font-bold">✓ {c.message}</span>
+                            <span className="text-[10px] text-emerald-700 whitespace-nowrap shrink-0 tabular-nums">
+                              {new Date(c.confirmedAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {alert.unpaidMembers.length === 0 ? (
+                    <div className="px-5 py-6 text-center text-xs font-extrabold text-emerald-900 bg-white flex items-center justify-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <span>
+                        {t(
+                          'በዚህ ማሳወቂያ ላይ የነበሩ አባላት በሙሉ ክፍያቸውን ፈጽመዋል!',
+                          'All members listed in this alert have completed their payments!'
+                        )}
+                      </span>
+                    </div>
+                  ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs border-collapse">
                       <thead>
@@ -1442,8 +1568,10 @@ export const ChapelsHubPage: React.FC<ChapelsHubPageProps> = ({
                       </tbody>
                     </table>
                   </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

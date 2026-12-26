@@ -101,6 +101,11 @@ import { LoginPortal } from './components/LoginPortal';
 import { ChurchLogoBadge } from './components/ChurchLogoBadge';
 import { NameScriptMode } from './utils/amharicTransliterator';
 import { getCurrentEthiopianFiscalPlanYear } from './utils/planExecutionRollup';
+import {
+  getPassedFiscalMonths,
+  reconcileEvangelismOverdueAlerts
+} from './utils/evangelismOverdueAlerts';
+import { installGlobalArrowKeyNavigation } from './utils/globalKeyboardNavigation';
 import { computeMemberAgeCohorts } from './utils/chapelDemographics';
 import { findActiveBrowserBlock, getCurrentBrowserInfo } from './utils/browserIdentity';
 import { useLanguage } from './context/LanguageContext';
@@ -439,6 +444,72 @@ return () => {
     },
     []
   );
+
+  // Install universal arrow-key navigation once (single delegated listener, zero lag)
+  useEffect(() => installGlobalArrowKeyNavigation(), []);
+
+  // Periodic hourly check so month rollovers auto-notify chapels even if tab stays open
+  const [overdueCheckTick, setOverdueCheckTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setOverdueCheckTick((t) => t + 1);
+    }, 60 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Automatically detect overdue paying Gospel Ministry members per passed fiscal month
+  // and record paid-confirmation messages directly on chapel alerts when they pay.
+  // Deferred inside a timeout so it never blocks typing, clicking, or tab switching.
+  const evangPaymentRecordsRef = appData?.departmentData?.evangelism?.evangelismPaymentRecords;
+  const evangOverdueAlertsRef = appData?.departmentData?.evangelism?.evangelismOverdueAlerts;
+  const churchMembersRef = appData?.churchMembers;
+  useEffect(() => {
+    if (!currentUserRole || !appData) return;
+    const records = evangPaymentRecordsRef || [];
+    const alerts = evangOverdueAlertsRef || [];
+    const members = churchMembersRef || [];
+    if (records.length === 0 && alerts.length === 0 && !members.some((m) => m.evangelismStatus === 'paying')) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const passedInfo = getPassedFiscalMonths(currentYear);
+      const autoCreateYear = String(passedInfo.currentFiscalYear);
+      const result = reconcileEvangelismOverdueAlerts({
+        alerts,
+        records,
+        churchMembers: members,
+        autoCreateYear
+      });
+      if (!result.changed) return;
+
+      updateAppData(
+        (prev) => {
+          const prevEvang =
+            prev.departmentData?.evangelism || createEmptyDepartmentWorkspaceData();
+          return {
+            ...prev,
+            departmentData: {
+              ...(prev.departmentData || {}),
+              evangelism: {
+                ...prevEvang,
+                evangelismOverdueAlerts: result.nextAlerts
+              }
+            }
+          };
+        },
+        { skipUnifiedSync: true }
+      );
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    currentUserRole,
+    currentYear,
+    overdueCheckTick,
+    evangPaymentRecordsRef,
+    evangOverdueAlertsRef,
+    churchMembersRef,
+    updateAppData
+  ]);
 
   const currentBrowserInfo = useMemo(() => getCurrentBrowserInfo(), []);
 

@@ -439,6 +439,12 @@ export const sanitizeAndDeduplicateAppData = (data: AppData): AppData => {
             return checkedId !== al?.id ? { ...al, id: checkedId } : al;
           })
         : undefined,
+      chapelEvangelismPartnerRecords: Array.isArray(ws.chapelEvangelismPartnerRecords)
+        ? ws.chapelEvangelismPartnerRecords.map((cp) => {
+            const checkedId = ensureUniqueId(cp?.id);
+            return checkedId !== cp?.id ? { ...cp, id: checkedId } : cp;
+          })
+        : undefined,
       childrenEvangelismRecords: Array.isArray(ws.childrenEvangelismRecords)
         ? ws.childrenEvangelismRecords.map((cr) => {
             const checkedId = ensureUniqueId(cr?.id);
