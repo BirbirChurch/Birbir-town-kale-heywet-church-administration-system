@@ -823,6 +823,51 @@ let activeSyncPromise: Promise<boolean> | null = null;
 let queuedSyncData: AppData | null = null;
 let lastCompletedSyncFingerprint = '';
 let permissionDeniedPaused = false;
+let initialRemoteHydrationCompleted = false;
+
+interface SnapshotScale {
+  members: number;
+  children: number;
+  evangPayments: number;
+  evangPartners: number;
+}
+
+const getSnapshotScale = (data: any): SnapshotScale => ({
+  members: Array.isArray(data?.churchMembers) ? data.churchMembers.length : 0,
+  children: Array.isArray(data?.churchChildren) ? data.churchChildren.length : 0,
+  evangPayments: Array.isArray(data?.departmentData?.evangelism?.evangelismPaymentRecords)
+    ? data.departmentData.evangelism.evangelismPaymentRecords.length
+    : 0,
+  evangPartners: Array.isArray(data?.departmentData?.evangelism?.chapelEvangelismPartnerRecords)
+    ? data.departmentData.evangelism.chapelEvangelismPartnerRecords.length
+    : 0
+});
+
+const isSevereDataDrop = (candidate: SnapshotScale, baseline: SnapshotScale): boolean => {
+  if (baseline.members >= 200 && candidate.members < Math.floor(baseline.members * 0.5)) {
+    return true;
+  }
+  if (baseline.children >= 200 && candidate.children < Math.floor(baseline.children * 0.5)) {
+    return true;
+  }
+  return false;
+};
+
+let lastKnownCloudScale: SnapshotScale = {
+  members: 0,
+  children: 0,
+  evangPayments: 0,
+  evangPartners: 0
+};
+
+const updateLastKnownCloudScale = (scale: SnapshotScale) => {
+  lastKnownCloudScale = {
+    members: Math.max(lastKnownCloudScale.members, scale.members),
+    children: Math.max(lastKnownCloudScale.children, scale.children),
+    evangPayments: Math.max(lastKnownCloudScale.evangPayments, scale.evangPayments),
+    evangPartners: Math.max(lastKnownCloudScale.evangPartners, scale.evangPartners)
+  };
+};
 
 const startFirestoreSubscription = (
   onData: (data: AppData) => void,
@@ -838,9 +883,22 @@ const startFirestoreSubscription = (
   let lastSeenStamp = '';
   let initialLoadHandled = false;
 
-  const shouldProtectLocalOverRemote = (remoteVal: any): boolean => {
+  const shouldProtectLocalOverRemote = (
+    remoteVal: any,
+    localVal: AppData,
+    manifestSyncTs?: number
+  ): boolean => {
+    const remoteScale = getSnapshotScale(remoteVal);
+    const localScale = getSnapshotScale(localVal);
+    // Never let a smaller/empty default seed overwrite a populated cloud database
+    if (isSevereDataDrop(localScale, remoteScale)) {
+      return false;
+    }
     if (hasUnsyncedLocalChanges()) return true;
-    const remoteTs = Number(remoteVal?._syncMeta?.timestamp || 0);
+    const remoteTs = Math.max(
+      Number(remoteVal?._syncMeta?.timestamp || 0),
+      Number(manifestSyncTs || 0)
+    );
     const localMutationTs = getLocalMutationTs();
     if (localMutationTs > 0 && remoteTs > 0 && localMutationTs > remoteTs + 1500) {
       return true;
@@ -860,7 +918,7 @@ const startFirestoreSubscription = (
     onStatusChange('connected', currentDiagnostic);
   };
 
-  const handleRemoteData = (val: any) => {
+  const handleRemoteData = (val: any, manifestSyncTs?: number) => {
     if (!val || typeof val !== 'object' || disposed) return;
 
     if (val._syncMeta && val._syncMeta.clientId === CLIENT_SESSION_ID) {
@@ -869,8 +927,15 @@ const startFirestoreSubscription = (
     }
 
     const currentLocal = loadStoredLocalData();
+    const remoteScale = getSnapshotScale(val);
+    const localScale = getSnapshotScale(currentLocal);
+    const remoteLooksWiped = isSevereDataDrop(remoteScale, localScale);
 
-    if (shouldProtectLocalOverRemote(val)) {
+    if (!remoteLooksWiped) {
+      updateLastKnownCloudScale(remoteScale);
+    }
+
+    if (shouldProtectLocalOverRemote(val, currentLocal, manifestSyncTs)) {
       markConnectedStatus(currentLocal);
       void syncAppDataToAppwrite(currentLocal);
       return;
@@ -893,10 +958,30 @@ const startFirestoreSubscription = (
       });
     });
 
-    const mergedDepartmentData: AppData['departmentData'] = {
+    const mergedDepartmentData: NonNullable<AppData['departmentData']> = {
       ...(currentLocal.departmentData || {}),
       ...(val.departmentData && typeof val.departmentData === 'object' ? val.departmentData : {})
     };
+
+    if (remoteLooksWiped && currentLocal.departmentData?.evangelism) {
+      const localEv = currentLocal.departmentData.evangelism;
+      const mergedEv = mergedDepartmentData.evangelism || localEv;
+      mergedDepartmentData.evangelism = {
+        ...mergedEv,
+        evangelismPaymentRecords:
+          Array.isArray(mergedEv.evangelismPaymentRecords) && mergedEv.evangelismPaymentRecords.length > 0
+            ? mergedEv.evangelismPaymentRecords
+            : localEv.evangelismPaymentRecords,
+        chapelEvangelismPartnerRecords:
+          Array.isArray(mergedEv.chapelEvangelismPartnerRecords) && mergedEv.chapelEvangelismPartnerRecords.length > 0
+            ? mergedEv.chapelEvangelismPartnerRecords
+            : localEv.chapelEvangelismPartnerRecords,
+        evangelismOverdueAlerts:
+          Array.isArray(mergedEv.evangelismOverdueAlerts) && mergedEv.evangelismOverdueAlerts.length > 0
+            ? mergedEv.evangelismOverdueAlerts
+            : localEv.evangelismOverdueAlerts
+      };
+    }
 
     const mergedData: AppData = {
       ...INITIAL_APP_DATA,
@@ -938,11 +1023,11 @@ const startFirestoreSubscription = (
       choirMembers: val.choirMembers && val.choirMembers.length > 0 ? val.choirMembers : currentLocal.choirMembers,
       chapels: DEFAULT_CHAPELS,
       churchChildren:
-        val.churchChildren && val.churchChildren.length > 0
+        !remoteLooksWiped && val.churchChildren && val.churchChildren.length > 0
           ? val.churchChildren
           : currentLocal.churchChildren || [],
       churchMembers:
-        val.churchMembers && val.churchMembers.length > 0
+        !remoteLooksWiped && val.churchMembers && val.churchMembers.length > 0
           ? val.churchMembers
           : currentLocal.churchMembers || [],
       departmentData: mergedDepartmentData,
@@ -994,7 +1079,8 @@ const startFirestoreSubscription = (
     };
 
     const sanitizedMerged = sanitizeAndDeduplicateAppData(mergedData);
-    const remoteTs = Number(val?._syncMeta?.timestamp || Date.now());
+    const remoteTs =
+      Math.max(Number(val?._syncMeta?.timestamp || 0), Number(manifestSyncTs || 0)) || Date.now();
     markCloudSynced(remoteTs);
     saveToLocalStorage(sanitizedMerged, { fromRemote: true, remoteTimestamp: remoteTs });
     currentLocalSnapshot = sanitizedMerged;
@@ -1025,6 +1111,7 @@ const startFirestoreSubscription = (
       async (snapshot) => {
         if (disposed) return;
         if (!snapshot.exists()) {
+          initialRemoteHydrationCompleted = true;
           if (!initialLoadHandled) {
             initialLoadHandled = true;
             await syncAppDataToAppwrite(currentLocalSnapshot);
@@ -1035,10 +1122,12 @@ const startFirestoreSubscription = (
         const manifest = snapshot.data() as Record<string, any>;
         const stamp = `${String(manifest.updatedAt || '')}|${String(manifest.syncTs || '')}|${String(manifest.chunkCount || 0)}`;
         if (stamp && stamp === lastSeenStamp) {
+          initialRemoteHydrationCompleted = true;
           markConnectedStatus();
           return;
         }
         if (manifest.clientId === CLIENT_SESSION_ID) {
+          initialRemoteHydrationCompleted = true;
           lastSeenStamp = stamp;
           markConnectedStatus();
           return;
@@ -1046,9 +1135,10 @@ const startFirestoreSubscription = (
         try {
           const fullData = await readAppDataFromManifest(manifest);
           if (disposed) return;
+          initialRemoteHydrationCompleted = true;
           if (fullData) {
             lastSeenStamp = stamp;
-            handleRemoteData(fullData);
+            handleRemoteData(fullData, Number(manifest.syncTs || 0));
           } else {
             markConnectedStatus();
           }
@@ -1158,10 +1248,25 @@ export const resetAppwriteRuntimeConfig = (): AppwriteProjectProfile => {
   return getActiveProjectProfile();
 };
 
-const executeSingleFirestoreSync = async (data: AppData): Promise<boolean> => {
+const executeSingleFirestoreSync = async (data: AppData, force = false): Promise<boolean> => {
   const syncStartMutationTs = getLocalMutationTs();
   if (lastSavedLocalDataRef !== data) {
     saveToLocalStorage(data, { skipSanitize: true, skipDirtyMark: true });
+  }
+
+  // Safety guard: never overwrite cloud data before the initial remote snapshot has hydrated
+  if (!force && !initialRemoteHydrationCompleted) {
+    return false;
+  }
+
+  // Safety guard: refuse to silently overwrite a populated cloud DB with a shrunken/default seed
+  const localScale = getSnapshotScale(data);
+  if (!force && isSevereDataDrop(localScale, lastKnownCloudScale)) {
+    console.warn('Blocked unsafe Firestore overwrite: local snapshot is drastically smaller than cloud database.', {
+      localScale,
+      lastKnownCloudScale
+    });
+    return false;
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -1203,6 +1308,7 @@ const executeSingleFirestoreSync = async (data: AppData): Promise<boolean> => {
   try {
     await writeAppDataToFirestore(payload);
     permissionDeniedPaused = false;
+    updateLastKnownCloudScale(localScale);
     lastSyncedDataRef = data;
     lastCompletedSyncFingerprint = fingerprint;
     if (!queuedSyncData && getLocalMutationTs() <= syncStartMutationTs) {
@@ -1257,11 +1363,11 @@ export const syncAppDataToAppwrite = async (data: AppData, force = false): Promi
   }
 
   activeSyncPromise = (async () => {
-    let latestResult = await executeSingleFirestoreSync(data);
+    let latestResult = await executeSingleFirestoreSync(data, force);
     while (queuedSyncData) {
       const nextData = queuedSyncData;
       queuedSyncData = null;
-      latestResult = await executeSingleFirestoreSync(nextData);
+      latestResult = await executeSingleFirestoreSync(nextData, force);
     }
     return latestResult;
   })().finally(() => {
